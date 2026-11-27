@@ -400,4 +400,52 @@ class AudioShieldTest {
         assertTrue(whisperResult.speechDetected)
         assertEquals(quietWhisper.size, whisperResult.samples.size)
     }
+
+    @Test
+    fun stage4SnrGuardCapsResidualNoiseWithoutDoubleDiscount() {
+        val sr = 16000
+        val total = sr * 2 // 0.5s noise (0.02f RMS), 1.0s speech (0.033f RMS), 0.5s noise (0.02f RMS)
+        val denoisedSignal = FloatArray(total) { i ->
+            if (i in (sr / 2) until (sr * 3 / 2)) {
+                (0.033f * sqrt(2.0) * sin(2.0 * PI * 350.0 * i / sr)).toFloat()
+            } else {
+                (0.020f * sqrt(2.0) * sin(2.0 * PI * 500.0 * i / sr)).toFloat()
+            }
+        }
+
+        val mockDenoiser = object : NeuralDenoiserBackend {
+            override fun denoise(samples: FloatArray, sampleRate: Int): Pair<FloatArray, String> {
+                return denoisedSignal.copyOf() to "GTCRN"
+            }
+        }
+        val mockVad = object : NeuralVadBackend {
+            override fun extractSpeech(samples: FloatArray, sampleRate: Int): VadTrimResult {
+                return VadTrimResult(samples = samples, speechDetected = true, speechFraction = 0.5f)
+            }
+        }
+
+        val result = AudioEnhancer.enhancePipeline(
+            rawSamples = denoisedSignal,
+            sampleRate = sr,
+            config = AudioEnhanceConfig(
+                noiseSuppression = true,
+                boostLevel = VoiceBoostLevel.AUTO,
+                noiseShieldMode = NoiseShieldMode.BALANCED_GTCRN
+            ),
+            denoiser = mockDenoiser,
+            vad = mockVad
+        )
+
+        // With residualNoise = 0.02f and noiseCapTarget = 0.08f (AUTO), gain must be capped <= 4.0x
+        val trailingNoiseRms = rmsOf(result.samples, sr * 3 / 2 + 160, result.samples.size - 160)
+        val measuredGain = trailingNoiseRms / 0.020f
+        assertTrue(
+            "Stage 4 SNR guard must cap gain <= 4.05x for 0.02f residual noise (was ${measuredGain}x)",
+            measuredGain <= 4.05f
+        )
+        assertTrue(
+            "Residual background noise must stay <= 0.085f (was $trailingNoiseRms)",
+            trailingNoiseRms <= 0.085f
+        )
+    }
 }

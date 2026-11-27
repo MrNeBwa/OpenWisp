@@ -85,7 +85,6 @@ object AudioEnhancer {
         val denoised: FloatArray
         val denoiseMs: Long
         val activeEngineLabel: String
-        val usedNeuralDenoiser: Boolean
 
         if (shieldActive && denoiser != null) {
             val t0 = System.nanoTime()
@@ -93,7 +92,6 @@ object AudioEnhancer {
             denoiseMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
             denoised = if (denoisedSamples.isNotEmpty()) denoisedSamples else filtered
             activeEngineLabel = label
-            usedNeuralDenoiser = true
         } else if (shieldActive) {
             val filteredRms = computeFrameRms(filtered, frameLen)
             val gateNoiseRms = if (filteredRms.isNotEmpty()) estimateNoiseFloor(filteredRms) else 0f
@@ -104,12 +102,10 @@ object AudioEnhancer {
             }
             denoiseMs = 0L
             activeEngineLabel = LABEL_CLASSICAL_DSP
-            usedNeuralDenoiser = false
         } else {
             denoised = filtered
             denoiseMs = 0L
             activeEngineLabel = LABEL_OFF
-            usedNeuralDenoiser = false
         }
 
         val denoisedFrameRms = computeFrameRms(denoised, frameLen)
@@ -153,8 +149,6 @@ object AudioEnhancer {
                 samples = trimmed,
                 frameLen = frameLen,
                 noiseRms = denoisedNoiseRms,
-                noiseSuppression = shieldActive,
-                usedNeuralDenoiser = usedNeuralDenoiser,
                 boostLevel = config.boostLevel
             )
         }
@@ -391,8 +385,6 @@ object AudioEnhancer {
         samples: FloatArray,
         frameLen: Int,
         noiseRms: Float,
-        noiseSuppression: Boolean,
-        usedNeuralDenoiser: Boolean,
         boostLevel: VoiceBoostLevel
     ): FloatArray {
         val rms = computeFrameRms(samples, frameLen)
@@ -417,12 +409,8 @@ object AudioEnhancer {
 
         val desiredGain = (targetRms / activeRms).coerceIn(1.0f, maxGain)
 
-        // SNR safety guard: keep background hiss controlled without starving whispered speech
-        val residualNoise = if (usedNeuralDenoiser || noiseSuppression) {
-            noiseRms * GATE_FLOOR_GAIN
-        } else {
-            noiseRms
-        }
+        // SNR safety guard: noiseRms is already measured post-Stage-2, so use it directly without re-attenuating
+        val residualNoise = noiseRms
         val noiseSafeCap = if (residualNoise > 0.0004f) {
             (noiseCapTarget / residualNoise).coerceAtLeast(1.0f)
         } else {
