@@ -4,7 +4,7 @@ Offline-first voice dictation for Android that works over any app — even under
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-9%2B_(API_28)-3DDC84.svg)](app/build.gradle.kts)
-[![CI](https://github.com/MrNeBwa/OpenWIsp/actions/workflows/android-ci.yml/badge.svg)](https://github.com/MrNeBwa/OpenWIsp/actions/workflows/android-ci.yml)
+[![CI](https://github.com/MrNeBwa/OpenWisp/actions/workflows/android-ci.yml/badge.svg)](https://github.com/MrNeBwa/OpenWisp/actions/workflows/android-ci.yml)
 [![ABI](https://img.shields.io/badge/ABI-arm64--v8a-informational.svg)](#building-from-source)
 
 Most voice dictation apps break the moment you walk into a subway station, speak in a noisy café, or switch between English and German mid-sentence. Others require a paid subscription and upload every word you say to a remote server.
@@ -57,7 +57,7 @@ Raw microphone recordings in trains and busy streets cause small speech models t
 
 ## Curated Models & Hardware Advisor
 
-OpenWisp inspects your phone's RAM, big/little CPU topology, and ARM64 SIMD extensions (`fp16`, `dotprod`, `i8mm`) at startup and recommends a model pair that actually fits without crashing or stalling.
+OpenWisp inspects your phone's RAM, big/little CPU topology, and ARM64 SIMD extensions (`dotprod`, `i8mm`) at startup and recommends a model pair that actually fits without crashing or stalling.
 
 ### Speech Recognition (STT)
 
@@ -135,17 +135,17 @@ OpenWisp
 
 ### Prerequisites
 - **JDK 17**
-- **Android SDK** (API 35) + **Android NDK** (`27.x` or `28.x`) + **CMake 3.22+**
+- **Android SDK** (API 35) + **Android NDK** (`27.1.12297006`) + **CMake 3.22+**
 
 ### 1. Clone with submodules and fetch pinned audio dependencies
 
 ```bash
-git clone --recursive https://github.com/MrNeBwa/OpenWIsp.git
-cd OpenWIsp
+git clone --recursive https://github.com/MrNeBwa/OpenWisp.git
+cd OpenWisp
 ./scripts/setup-deps.sh
 ```
 
-`setup-deps.sh` downloads `sherpa-onnx-2.0.3.aar`, `gtcrn_simple.onnx` (535 KB), and `ten-vad.onnx` (130 KB) and verifies every SHA-256 checksum before placing them in `app/libs/` and `app/src/main/assets/audio/`.
+`setup-deps.sh` downloads `sherpa-onnx-2.0.3.aar`, `gtcrn_simple.onnx` (535 KB), and `ten-vad.int8.onnx` (130 KB) and verifies every SHA-256 checksum before placing them in `app/libs/` and `app/src/main/assets/models/`.
 
 ### 2. Run tests and build an APK
 

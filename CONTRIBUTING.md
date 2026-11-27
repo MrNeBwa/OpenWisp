@@ -6,8 +6,8 @@ Thanks for taking an interest in OpenWisp. Whether you want to add a translation
 
 1. Clone with submodules:
    ```bash
-   git clone --recursive https://github.com/MrNeBwa/OpenWIsp.git
-   cd OpenWIsp
+   git clone --recursive https://github.com/MrNeBwa/OpenWisp.git
+   cd OpenWisp
    ```
 2. Download the pinned `sherpa-onnx` AAR and bundled `GTCRN` + `TEN-VAD` ONNX models (verified by SHA-256):
    ```bash

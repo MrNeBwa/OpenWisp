@@ -23,4 +23,4 @@ Briefly describe what happened and what you expected to happen.
 3.
 
 ### Logs / Screenshots
-If the app crashed or failed to load a model, attach `adb logcat -d -s AndroidRuntime:E WispPipeline:E WispLlama:I SherpaSttEngine:I` (redact any personal transcripts or API keys).
+If the app crashed or failed to load a model, attach `adb logcat -d -s AndroidRuntime:E WispPipeline:E WispLlama:I WispSherpa:I` (redact any personal transcripts or API keys).
