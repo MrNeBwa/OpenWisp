@@ -83,6 +83,8 @@ import com.wispflow.app.ui.components.SpectrumVisualizer
 import com.wispflow.app.ui.components.StatusDot
 import com.wispflow.app.ui.components.ThemePillPreviewGlyph
 import com.wispflow.app.ui.components.ThemePickerSheet
+import com.wispflow.app.ui.components.localizePipelineError
+import com.wispflow.app.ui.components.localizedAudioEngineLabelRes
 import com.wispflow.app.ui.components.localizedModeTagRes
 import com.wispflow.app.ui.components.localizedPipelineStatusRes
 import com.wispflow.app.ui.components.shortLanguageLabelRes
@@ -479,7 +481,7 @@ fun HomeScreen(
                             R.string.home_playground_done,
                             st.totalProcessingMs / 1000.0
                         )
-                        is PipelineState.Error -> st.message
+                        is PipelineState.Error -> localizePipelineError(context, st.message)
                     }
                     Text(
                         text = statusLabel,
@@ -591,8 +593,10 @@ fun HomeScreen(
 
                         st.audioDiagnostics?.let { diag ->
                             if (diag.activeEngineLabel.isNotBlank()) {
+                                val engineText = localizedAudioEngineLabelRes(diag.activeEngineLabel)
+                                    ?.let { stringResource(it) } ?: diag.activeEngineLabel
                                 MinimalBadge(
-                                    text = diag.activeEngineLabel,
+                                    text = engineText,
                                     containerColor = palette.accentMuted,
                                     contentColor = palette.accent,
                                     borderColor = palette.accent.copy(alpha = 0.25f)
@@ -617,8 +621,8 @@ fun HomeScreen(
                         lineHeight = 21.sp
                     )
 
-                    // Raw vs Clean A/B Audio Playback
-                    if (lastAudioPair != null) {
+                    // Raw vs Clean A/B Audio Playback (only for voice-captured results)
+                    if (lastAudioPair != null && st.audioDiagnostics != null) {
                         Spacer(Modifier.height(10.dp))
                         val playingRaw = activePreviewSource == AudioPreviewSource.RAW
                         val playingClean = activePreviewSource == AudioPreviewSource.CLEAN

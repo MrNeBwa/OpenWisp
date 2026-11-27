@@ -89,8 +89,9 @@ class MainActivity : ComponentActivity() {
                     onPickCustomStt = { sttPicker.launch(arrayOf("*/*")) },
                     onPickCustomLlm = { llmPicker.launch(arrayOf("*/*")) },
                     onChangeAppLocale = { code ->
+                        val shouldRecreate = LocaleHelper.applyAppLocale(this, code)
                         vm.updateAppLocale(code)
-                        if (LocaleHelper.applyAppLocale(this, code)) {
+                        if (shouldRecreate) {
                             recreate()
                         }
                     }

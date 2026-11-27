@@ -78,7 +78,8 @@ sealed interface PipelineState {
 
 class WispPipeline(
     private val context: Context,
-    private val settingsRepo: SettingsRepository
+    private val settingsRepo: SettingsRepository,
+    private val onBeforeStartRecording: () -> Unit = {}
 ) {
     companion object {
         private const val TAG = "WispPipeline"
@@ -164,10 +165,18 @@ class WispPipeline(
             }
 
             is ExecutionPlan.Execute -> {
+                onBeforeStartRecording()
                 activePlan = plan
                 recordingStartedAtMs = System.currentTimeMillis()
                 return startExecutionPlan(plan, settings, sttModel, pushToTalk)
             }
+        }
+    }
+
+    fun updateLiveRecordingLanguage(language: String) {
+        val current = _state.value
+        if (current is PipelineState.Recording && current.isLiveSystem) {
+            liveSystemSpeech.updateLanguage(language)
         }
     }
 

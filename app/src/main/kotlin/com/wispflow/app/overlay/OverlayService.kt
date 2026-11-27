@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -59,6 +61,7 @@ class OverlayService : Service() {
     private var trashAttached = false
 
     private val isShrunkFlow = MutableStateFlow(false)
+    private val configRevisionFlow = MutableStateFlow(0)
     private var shrinkTimerJob: Job? = null
     private var autoDismissToastJob: Job? = null
     private var snapAnimator: ValueAnimator? = null
@@ -77,6 +80,14 @@ class OverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (_isRunning.value) {
+            startForegroundSafely()
+            configRevisionFlow.update { it + 1 }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -276,10 +287,11 @@ class OverlayService : Service() {
 
                 override fun onToggleQuickLanguage() {
                     hapticTap(strong = false)
-                    app.settingsRepository.update { s ->
+                    val updated = app.settingsRepository.update { s ->
                         val nextLang = if (s.language.equals("de", ignoreCase = true)) "en" else "de"
                         s.copy(language = nextLang)
                     }
+                    app.pipeline.updateLiveRecordingLanguage(updated.language)
                 }
 
                 override fun onDragStart() {
@@ -332,7 +344,7 @@ class OverlayService : Service() {
         windowManager.addView(view, params)
         scheduleIdleShrink()
 
-        // Reactively render state, theme, locale, shrink state, and text-field visibility
+        // Reactively render state, theme, locale, shrink state, config changes, and text-field visibility
         serviceScope.launch {
             var lastWasIdle = true
             var lastNotifLocale = saved.appLocale
@@ -340,10 +352,11 @@ class OverlayService : Service() {
                 app.pipeline.state,
                 app.settingsRepository.settings,
                 isShrunkFlow,
-                WispAccessibilityService.isEditableFocused
-            ) { st, settings, shrunk, editableFocused ->
-                Quad(st, settings, shrunk, editableFocused)
-            }.collect { (st, settings, shrunk, editableFocused) ->
+                WispAccessibilityService.isEditableFocused,
+                configRevisionFlow
+            ) { st, settings, shrunk, editableFocused, configRev ->
+                RenderTuple(st, settings, shrunk, editableFocused, configRev)
+            }.collect { (st, settings, shrunk, editableFocused, configRev) ->
                 if (settings.appLocale != lastNotifLocale) {
                     lastNotifLocale = settings.appLocale
                     startForegroundSafely()
@@ -362,7 +375,8 @@ class OverlayService : Service() {
                     opacity = settings.bubbleOpacity,
                     isShrunk = shrunk && settings.autoShrinkBubble && st is PipelineState.Idle,
                     dictationLanguage = settings.language,
-                    appLocale = settings.appLocale
+                    appLocale = settings.appLocale,
+                    configRevision = configRev
                 )
                 pillView?.render(st, config)
 
@@ -611,7 +625,7 @@ class OverlayService : Service() {
         }
     }
 
-    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+    private data class RenderTuple<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
 
     companion object {
         private const val CHANNEL_ID = "wispflow_overlay"

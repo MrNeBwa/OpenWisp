@@ -108,9 +108,6 @@ object LocaleHelper {
 
     fun localizedContext(context: Context, localeCode: String): Context {
         val normalized = normalizeLocaleCode(localeCode)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return context
-        }
         val targetLocale = if (normalized == "system") {
             systemDefaultLocale()
         } else {

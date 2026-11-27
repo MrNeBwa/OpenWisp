@@ -21,6 +21,7 @@ import com.wispflow.app.R
 import com.wispflow.app.ai.PipelineState
 import com.wispflow.app.data.AppThemeId
 import com.wispflow.app.data.LocaleHelper
+import com.wispflow.app.ui.components.localizePipelineError
 import com.wispflow.app.ui.components.localizedPipelineStatusRes
 import com.wispflow.app.ui.theme.OpenWispPalettes
 import java.util.Locale
@@ -50,7 +51,8 @@ data class OverlayRenderConfig(
     val opacity: Float,
     val isShrunk: Boolean,
     val dictationLanguage: String = "en",
-    val appLocale: String = "system"
+    val appLocale: String = "system",
+    val configRevision: Int = 0
 )
 
 @SuppressLint("ViewConstructor")
@@ -101,6 +103,11 @@ class OverlayPillView(
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(dp(2), dp(2), dp(2), dp(2))
         render(PipelineState.Idle, lastConfig)
+    }
+
+    override fun onDetachedFromWindow() {
+        mainHandler.removeCallbacks(pttHoldRunnable)
+        super.onDetachedFromWindow()
     }
 
     fun updateSpectrumBands(bands: FloatArray) {
@@ -231,7 +238,7 @@ class OverlayPillView(
 
             is PipelineState.SetupRequired -> buildSetupRequiredPill(palette, resCtx)
             is PipelineState.Error -> buildErrorPill(
-                message = state.message,
+                message = localizePipelineError(resCtx, state.message),
                 dangerColor = wispPalette.danger.toArgb(),
                 palette = palette,
                 resCtx = resCtx
@@ -328,6 +335,7 @@ class OverlayPillView(
         }
 
         (waveformPill.parent as? LinearLayout)?.removeView(waveformPill)
+        waveformPill.setOnTouchListener(null)
         waveformPill.configure(palette)
         waveformPill.elevation = dp(4).toFloat()
         waveformPill.layoutParams = LayoutParams(pillW, btnSize)
@@ -433,6 +441,7 @@ class OverlayPillView(
         }
 
         (waveformPill.parent as? LinearLayout)?.removeView(waveformPill)
+        waveformPill.setOnTouchListener(null)
         waveformPill.configure(palette)
         waveformPill.layoutParams = LayoutParams(dp(64), dp(30)).apply { marginEnd = dp(10) }
         pillRow.addView(waveformPill)

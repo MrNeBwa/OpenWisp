@@ -1,5 +1,6 @@
 package com.wispflow.app.ui.components
 
+import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -64,6 +65,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wispflow.app.R
+import com.wispflow.app.ai.CloudLlmProvider
+import com.wispflow.app.ai.CloudSttProvider
+import com.wispflow.app.audio.SherpaSpeechDenoiser
 import com.wispflow.app.data.AppThemeId
 import com.wispflow.app.ui.theme.LocalWispPalette
 import com.wispflow.app.ui.theme.WispPalette
@@ -728,4 +732,154 @@ fun shortLanguageLabelRes(langCode: String): Int = when (langCode.trim().lowerca
     "ru" -> R.string.home_lang_short_ru
     "pl" -> R.string.home_lang_short_pl
     else -> R.string.home_lang_short_auto
+}
+
+@StringRes
+fun localizedAudioEngineLabelRes(rawLabel: String): Int? = when (rawLabel.trim()) {
+    SherpaSpeechDenoiser.LABEL_OFF -> R.string.audio_engine_off
+    "Classical DSP" -> R.string.audio_engine_dsp
+    SherpaSpeechDenoiser.LABEL_GTCRN -> R.string.audio_engine_gtcrn
+    SherpaSpeechDenoiser.LABEL_GTCRN_FALLBACK -> R.string.audio_engine_gtcrn_fallback
+    SherpaSpeechDenoiser.LABEL_DPDFNET_2 -> R.string.audio_engine_dpdfnet2
+    SherpaSpeechDenoiser.LABEL_DPDFNET_4 -> R.string.audio_engine_dpdfnet4
+    SherpaSpeechDenoiser.LABEL_VOXLOCK -> R.string.audio_engine_voxlock
+    "Passthrough" -> R.string.audio_engine_passthrough
+    else -> null
+}
+
+@StringRes
+fun localizedCloudSttProviderStageRes(provider: CloudSttProvider): Int = when (provider) {
+    CloudSttProvider.GROQ_WHISPER -> R.string.cloud_stage_groq_stt
+    CloudSttProvider.OPENAI_WHISPER -> R.string.cloud_stage_openai_stt
+    CloudSttProvider.CUSTOM_WHISPER -> R.string.cloud_stage_custom_stt
+    CloudSttProvider.USE_LOCAL_STT -> R.string.cloud_stage_local_stt
+}
+
+@StringRes
+fun localizedCloudLlmProviderStageRes(provider: CloudLlmProvider): Int = when (provider) {
+    CloudLlmProvider.GROQ_LLM -> R.string.cloud_stage_groq_llm
+    CloudLlmProvider.OPENAI_LLM -> R.string.cloud_stage_openai_llm
+    CloudLlmProvider.CUSTOM_OPENAI_COMPAT -> R.string.cloud_stage_custom_llm
+    CloudLlmProvider.USE_LOCAL_LLM -> R.string.cloud_stage_local_llm
+    CloudLlmProvider.OFF -> R.string.cloud_stage_off_llm
+}
+
+@StringRes
+fun localizedVoiceErrorRes(rawError: String): Int? = when (rawError.trim()) {
+    "No audio recorded" -> R.string.err_voice_no_audio
+    "Voice sample too short (speak at least 2.5 s)" -> R.string.err_voice_too_short
+    "Voice sample too long (keep under 10 s)" -> R.string.err_voice_too_long
+    "Voice too quiet — speak clearly near the microphone" -> R.string.err_voice_too_quiet
+    "Microphone permission required" -> R.string.err_mic_permission
+    "No voiceprint enrolled" -> R.string.err_voice_none_enrolled
+    "Failed to read voiceprint audio" -> R.string.err_voice_read_failed
+    else -> null
+}
+
+@StringRes
+fun localizedPipelineErrorRes(rawError: String): Int? = when (rawError.trim()) {
+    "No speech detected" -> R.string.err_no_speech
+    "No speech detected in background noise" -> R.string.err_no_speech_in_noise
+    "Microphone permission required" -> R.string.err_mic_permission
+    "Microphone unavailable",
+    "Microphone audio error" -> R.string.err_mic_audio
+    "System speech recognition is unavailable on this device" -> R.string.err_live_unavailable
+    "Failed to create speech recognizer",
+    "Speech recognizer failed to start" -> R.string.err_live_start_failed
+    "Network error during Live speech recognition" -> R.string.err_live_network
+    "Network calls are disabled in current mode" -> R.string.err_network_disabled
+    "No local STT model for offline fallback" -> R.string.err_no_local_fallback_stt
+    "Failed to load local speech model" -> R.string.err_stt_load_failed
+    "Speech processing failed",
+    "Processing error",
+    "Invalid STT route for audio buffer" -> R.string.err_processing_failed
+    "Cloud STT base URL is required" -> R.string.err_cloud_stt_url_required
+    "Cloud STT model name is required" -> R.string.err_cloud_stt_model_required
+    "Cloud LLM base URL is required" -> R.string.err_cloud_llm_url_required
+    "Cloud LLM model name is required" -> R.string.err_cloud_llm_model_required
+    else -> null
+}
+
+fun localizePipelineError(context: Context, rawError: String): String {
+    val trimmed = rawError.trim()
+    localizedPipelineErrorRes(trimmed)?.let { return context.getString(it) }
+
+    val httpsPrefix = "HTTPS is required for "
+    if (trimmed.startsWith(httpsPrefix)) {
+        val provider = localizeRawProviderLabel(context, trimmed.removePrefix(httpsPrefix))
+        return context.getString(R.string.cloud_https_required, provider)
+    }
+
+    val keyPrefix = "API key required for "
+    if (trimmed.startsWith(keyPrefix)) {
+        val provider = localizeRawProviderLabel(context, trimmed.removePrefix(keyPrefix))
+        return context.getString(R.string.cloud_key_required, provider)
+    }
+
+    val liveCodeMatch = Regex("""^Live speech recognition unavailable \(code (.+)\)$""").matchEntire(trimmed)
+    if (liveCodeMatch != null) {
+        return context.getString(R.string.err_live_unavailable_code, liveCodeMatch.groupValues[1])
+    }
+
+    val noFallbackMatch = Regex("""^Cloud STT failed \((.+)\) and no local STT model is downloaded$""").matchEntire(trimmed)
+    if (noFallbackMatch != null) {
+        return context.getString(R.string.err_cloud_stt_no_fallback, noFallbackMatch.groupValues[1])
+    }
+
+    val sttFailedPrefix = "Cloud STT failed: "
+    if (trimmed.startsWith(sttFailedPrefix)) {
+        return context.getString(R.string.err_cloud_stt_failed, trimmed.removePrefix(sttFailedPrefix))
+    }
+
+    val llmFailedPrefix = "Cloud LLM failed: "
+    if (trimmed.startsWith(llmFailedPrefix)) {
+        return context.getString(R.string.err_cloud_llm_failed, trimmed.removePrefix(llmFailedPrefix))
+    }
+
+    return rawError
+}
+
+private fun localizeRawProviderLabel(context: Context, rawProvider: String): String {
+    val clean = rawProvider.trim()
+    CloudSttProvider.entries.firstOrNull { it.label == clean || it.shortLabel == clean }?.let {
+        return context.getString(localizedCloudSttProviderStageRes(it))
+    }
+    CloudLlmProvider.entries.firstOrNull { it.label == clean || it.shortLabel == clean }?.let {
+        return context.getString(localizedCloudLlmProviderStageRes(it))
+    }
+    return clean
+}
+
+@StringRes
+fun localizedModelBadgeRes(modelId: String): Int? = when (modelId) {
+    "canary-180m-flash-int8" -> R.string.model_canary_180m_badge
+    "parakeet-tdt-0.6b-v3-int8" -> R.string.model_parakeet_06b_badge
+    "whisper-small-q8_0" -> R.string.model_whisper_small_badge
+    "whisper-large-v3-turbo-q5_0" -> R.string.model_whisper_large_turbo_badge
+    "gigaam-v3-ru-int8" -> R.string.model_gigaam_ru_badge
+    "qwen3.5-0.8b-q4_k_m" -> R.string.model_qwen35_08b_badge
+    "qwen3.5-2b-q4_k_m" -> R.string.model_qwen35_2b_badge
+    "qwen2.5-1.5b-instruct-q4_k_m" -> R.string.model_qwen25_15b_badge
+    "qwen3-4b-q4_k_m" -> R.string.model_qwen3_4b_badge
+    "dpdfnet-2" -> R.string.model_dpdfnet2_badge
+    "dpdfnet-4" -> R.string.model_dpdfnet4_badge
+    "voxlock-int8" -> R.string.model_voxlock_badge
+    else -> null
+}
+
+@StringRes
+fun localizedModelDescRes(modelId: String): Int? = when (modelId) {
+    "canary-180m-flash-int8" -> R.string.model_canary_180m_desc
+    "parakeet-tdt-0.6b-v3-int8" -> R.string.model_parakeet_06b_desc
+    "whisper-small-q8_0" -> R.string.model_whisper_small_desc
+    "whisper-large-v3-turbo-q5_0" -> R.string.model_whisper_large_turbo_desc
+    "gigaam-v3-ru-int8" -> R.string.model_gigaam_ru_desc
+    "qwen3.5-0.8b-q4_k_m" -> R.string.model_qwen35_08b_desc
+    "qwen3.5-2b-q4_k_m" -> R.string.model_qwen35_2b_desc
+    "qwen2.5-1.5b-instruct-q4_k_m" -> R.string.model_qwen25_15b_desc
+    "qwen3-4b-q4_k_m" -> R.string.model_qwen3_4b_desc
+    "dpdfnet-2" -> R.string.model_dpdfnet2_desc
+    "dpdfnet-4" -> R.string.model_dpdfnet4_desc
+    "voxlock-int8" -> R.string.model_voxlock_desc
+    else -> null
 }

@@ -72,6 +72,8 @@ import com.wispflow.app.ui.components.MinimalSegmentedControl
 import com.wispflow.app.ui.components.MinimalSlider
 import com.wispflow.app.ui.components.MinimalSwitchRow
 import com.wispflow.app.ui.components.MinimalTextField
+import com.wispflow.app.ui.components.localizedModelBadgeRes
+import com.wispflow.app.ui.components.localizedModelDescRes
 import com.wispflow.app.ui.components.shortLanguageLabelRes
 import com.wispflow.app.ui.theme.LocalWispPalette
 import kotlin.math.roundToInt
@@ -102,8 +104,12 @@ fun ModelsScreen(
 
     val recSttSpec = remember(device.recommendedSttId) { ModelCatalog.findById(device.recommendedSttId) }
     val recLlmSpec = remember(device.recommendedLlmId) { ModelCatalog.findById(device.recommendedLlmId) }
-    val recSttDownloaded = refreshTick >= 0 && recSttSpec != null && vm.isModelDownloaded(recSttSpec)
-    val recLlmDownloaded = refreshTick >= 0 && recLlmSpec != null && vm.isModelDownloaded(recLlmSpec)
+    val recSttDownloaded = remember(recSttSpec?.id, refreshTick) {
+        recSttSpec != null && vm.isModelDownloaded(recSttSpec)
+    }
+    val recLlmDownloaded = remember(recLlmSpec?.id, refreshTick) {
+        recLlmSpec != null && vm.isModelDownloaded(recLlmSpec)
+    }
     val recPackReady = recSttDownloaded && recLlmDownloaded
     val recPackDownloading = (recSttSpec != null && downloads[recSttSpec.id]?.isDownloading == true) ||
         (recLlmSpec != null && downloads[recLlmSpec.id]?.isDownloading == true)
@@ -276,7 +282,7 @@ fun ModelsScreen(
             MinimalCard {
                 ModelCatalog.sttModels.forEachIndexed { idx, spec ->
                     if (idx > 0) HairlineDivider(Modifier.padding(horizontal = 16.dp))
-                    val downloaded = refreshTick >= 0 && vm.isModelDownloaded(spec)
+                    val downloaded = remember(spec.id, refreshTick) { vm.isModelDownloaded(spec) }
                     val selected = settings.customSttPath == null && settings.selectedSttModelId == spec.id
                     CompactModelRow(
                         spec = spec,
@@ -321,7 +327,7 @@ fun ModelsScreen(
             MinimalCard {
                 ModelCatalog.llmModels.forEachIndexed { idx, spec ->
                     if (idx > 0) HairlineDivider(Modifier.padding(horizontal = 16.dp))
-                    val downloaded = refreshTick >= 0 && vm.isModelDownloaded(spec)
+                    val downloaded = remember(spec.id, refreshTick) { vm.isModelDownloaded(spec) }
                     val selected = settings.customLlmPath == null && settings.selectedLlmModelId == spec.id
                     CompactModelRow(
                         spec = spec,
@@ -382,7 +388,7 @@ fun ModelsScreen(
 
                 ModelCatalog.denoiserModels.forEach { spec ->
                     HairlineDivider(Modifier.padding(horizontal = 16.dp))
-                    val downloaded = refreshTick >= 0 && vm.isModelDownloaded(spec)
+                    val downloaded = remember(spec.id, refreshTick) { vm.isModelDownloaded(spec) }
                     val selected = when (spec.denoiserEngine) {
                         DenoiserEngineKind.DPDFNET ->
                             settings.noiseShieldMode == NoiseShieldMode.SUBWAY_DPDFNET &&
@@ -819,11 +825,22 @@ private fun CompactModelRow(
                     }
                 }
                 Spacer(Modifier.height(2.dp))
+                val localizedBadge = localizedModelBadgeRes(spec.id)?.let { stringResource(it) } ?: spec.badge
+                val localizedDesc = localizedModelDescRes(spec.id)?.let { stringResource(it) } ?: spec.description
                 Text(
-                    text = "${spec.badge} · ${spec.sizeLabel}",
+                    text = "$localizedBadge · ${spec.sizeLabel}",
                     fontSize = 11.5.sp,
                     color = if (spec.isRecommended) palette.textSecondary else palette.textTertiary,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = localizedDesc,
+                    fontSize = 11.sp,
+                    lineHeight = 14.5.sp,
+                    color = palette.textTertiary,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

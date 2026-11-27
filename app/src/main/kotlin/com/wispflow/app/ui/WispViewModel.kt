@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wispflow.app.R
 import com.wispflow.app.WispApplication
+import com.wispflow.app.ai.CloudConfig
 import com.wispflow.app.ai.CloudLlmProvider
 import com.wispflow.app.ai.CloudSttProvider
 import com.wispflow.app.ai.DictationMode
@@ -40,12 +41,18 @@ import com.wispflow.app.data.StyleProfile
 import com.wispflow.app.data.VoiceBoostLevel
 import com.wispflow.app.overlay.OverlayService
 import com.wispflow.app.overlay.WispAccessibilityService
+import com.wispflow.app.ui.components.localizedCloudLlmProviderStageRes
+import com.wispflow.app.ui.components.localizedCloudSttProviderStageRes
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -68,7 +75,119 @@ data class CloudTestStatus(
     val message: String? = null
 )
 
+sealed interface CloudStageValidationError {
+    data class UrlRequired(val isStt: Boolean) : CloudStageValidationError
+    data class HttpsRequired(val stageLabel: String) : CloudStageValidationError
+    data class ModelRequired(val isStt: Boolean) : CloudStageValidationError
+    data class ApiKeyRequired(val stageLabel: String) : CloudStageValidationError
+}
+
+sealed interface CloudConnectionCheckOutcome {
+    data object MissingConfig : CloudConnectionCheckOutcome
+    data class ValidationFailed(val error: CloudStageValidationError) : CloudConnectionCheckOutcome
+    data class StageFailed(val stageLabel: String, val detail: String?) : CloudConnectionCheckOutcome
+    data class Success(val verifiedStages: List<String>) : CloudConnectionCheckOutcome
+}
+
 class WispViewModel(application: Application) : AndroidViewModel(application) {
+    companion object {
+        const val VOICEPRINT_AUTO_STOP_MS = 9_000L
+
+        internal suspend fun runCloudConnectionChecks(
+            cfg: CloudConfig,
+            sttApiKey: String,
+            llmApiKey: String,
+            sttStageLabel: String,
+            llmStageLabel: String,
+            runSttProbe: suspend (baseUrl: String, apiKey: String, model: String) -> Result<String>,
+            runLlmProbe: suspend (baseUrl: String, apiKey: String, model: String) -> Result<String>
+        ): CloudConnectionCheckOutcome {
+            val hasCloudStt = cfg.sttProvider == CloudSttProvider.GROQ_WHISPER ||
+                cfg.sttProvider == CloudSttProvider.OPENAI_WHISPER ||
+                cfg.sttProvider == CloudSttProvider.CUSTOM_WHISPER
+            val hasCloudLlm = cfg.llmProvider == CloudLlmProvider.GROQ_LLM ||
+                cfg.llmProvider == CloudLlmProvider.OPENAI_LLM ||
+                cfg.llmProvider == CloudLlmProvider.CUSTOM_OPENAI_COMPAT
+
+            if (!hasCloudStt && !hasCloudLlm) {
+                return CloudConnectionCheckOutcome.MissingConfig
+            }
+
+            val sttBaseUrl = cfg.effectiveSttBaseUrl()
+            val sttModel = cfg.effectiveSttModel()
+            if (hasCloudStt) {
+                validateStageConfig(
+                    isStt = true,
+                    baseUrl = sttBaseUrl,
+                    model = sttModel,
+                    apiKey = sttApiKey,
+                    requiresHttps = cfg.sttProvider.requiresHttps,
+                    requiresApiKey = cfg.sttProvider.requiresApiKey,
+                    stageLabel = sttStageLabel
+                )?.let { return CloudConnectionCheckOutcome.ValidationFailed(it) }
+            }
+
+            val llmBaseUrl = cfg.effectiveLlmBaseUrl()
+            val llmModel = cfg.effectiveLlmModel()
+            if (hasCloudLlm) {
+                validateStageConfig(
+                    isStt = false,
+                    baseUrl = llmBaseUrl,
+                    model = llmModel,
+                    apiKey = llmApiKey,
+                    requiresHttps = cfg.llmProvider.requiresHttps,
+                    requiresApiKey = cfg.llmProvider.requiresApiKey,
+                    stageLabel = llmStageLabel
+                )?.let { return CloudConnectionCheckOutcome.ValidationFailed(it) }
+            }
+
+            val verified = mutableListOf<String>()
+            if (hasCloudStt) {
+                val res = runSttProbe(sttBaseUrl, sttApiKey, sttModel)
+                if (res.isFailure) {
+                    return CloudConnectionCheckOutcome.StageFailed(
+                        stageLabel = sttStageLabel,
+                        detail = res.exceptionOrNull()?.message
+                    )
+                }
+                verified.add(sttStageLabel)
+            }
+
+            if (hasCloudLlm) {
+                val res = runLlmProbe(llmBaseUrl, llmApiKey, llmModel)
+                if (res.isFailure) {
+                    return CloudConnectionCheckOutcome.StageFailed(
+                        stageLabel = llmStageLabel,
+                        detail = res.exceptionOrNull()?.message
+                    )
+                }
+                verified.add(llmStageLabel)
+            }
+
+            return CloudConnectionCheckOutcome.Success(verified)
+        }
+
+        private fun validateStageConfig(
+            isStt: Boolean,
+            baseUrl: String,
+            model: String,
+            apiKey: String,
+            requiresHttps: Boolean,
+            requiresApiKey: Boolean,
+            stageLabel: String
+        ): CloudStageValidationError? {
+            if (baseUrl.isBlank()) return CloudStageValidationError.UrlRequired(isStt)
+            if (requiresHttps && !baseUrl.startsWith("https://", ignoreCase = true)) {
+                return CloudStageValidationError.HttpsRequired(stageLabel)
+            }
+            if (model.isBlank()) return CloudStageValidationError.ModelRequired(isStt)
+            if (requiresApiKey && apiKey.isBlank()) {
+                return CloudStageValidationError.ApiKeyRequired(stageLabel)
+            }
+            return null
+        }
+    }
+
     private val app = application as WispApplication
     private val repo = app.settingsRepository
     private val downloader = app.modelDownloader
@@ -117,6 +236,8 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
     private val _cloudTestStatus = MutableStateFlow(CloudTestStatus())
     val cloudTestStatus: StateFlow<CloudTestStatus> = _cloudTestStatus.asStateFlow()
 
+    private var cloudTestJob: Job? = null
+
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
@@ -125,6 +246,15 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
             audioPreview.isPlaying.collect { playing ->
                 if (!playing) {
                     _activePreviewSource.value = AudioPreviewSource.NONE
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(voiceEnrollment.state, voiceEnrollment.elapsedMs) { st, elapsed ->
+                st.isRecording && elapsed >= VOICEPRINT_AUTO_STOP_MS
+            }.distinctUntilChanged().collect { shouldAutoSave ->
+                if (shouldAutoSave) {
+                    stopAndSaveVoiceEnrollment()
                 }
             }
         }
@@ -182,6 +312,7 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateLanguage(lang: String) {
         repo.update { it.copy(language = lang) }
+        pipeline.updateLiveRecordingLanguage(lang)
     }
 
     fun updateGermanFormality(formality: GermanFormality) {
@@ -273,6 +404,12 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelVoiceEnrollment() {
         voiceEnrollment.cancelEnrollment()
+    }
+
+    fun cancelVoiceEnrollmentIfRecording() {
+        if (voiceEnrollment.state.value.isRecording) {
+            voiceEnrollment.cancelEnrollment()
+        }
     }
 
     fun clearVoiceEnrollment() {
@@ -499,7 +636,7 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
                 _modelsRefreshTick.update { it + 1 }
                 notify(str(R.string.models_imported, file.name))
             } catch (e: Exception) {
-                notify(str(R.string.models_import_failed, e.message ?: "error"))
+                notify(str(R.string.models_import_failed, e.message ?: str(R.string.err_unknown)))
             }
         }
     }
@@ -630,118 +767,101 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun testCloudConnection() {
-        if (_cloudTestStatus.value.isTesting) return
+        cloudTestJob?.cancel()
         val cfg = repo.current.cloudConfig
-        val hasCloudLlm = cfg.llmProvider == CloudLlmProvider.GROQ_LLM ||
-            cfg.llmProvider == CloudLlmProvider.OPENAI_LLM ||
-            cfg.llmProvider == CloudLlmProvider.CUSTOM_OPENAI_COMPAT
-        val hasCloudStt = cfg.sttProvider == CloudSttProvider.GROQ_WHISPER ||
-            cfg.sttProvider == CloudSttProvider.OPENAI_WHISPER ||
-            cfg.sttProvider == CloudSttProvider.CUSTOM_WHISPER
+        val sttLabel = str(localizedCloudSttProviderStageRes(cfg.sttProvider))
+        val llmLabel = str(localizedCloudLlmProviderStageRes(cfg.llmProvider))
 
-        if (!hasCloudLlm && !hasCloudStt) {
-            _cloudTestStatus.value = CloudTestStatus(
-                isTesting = false,
-                success = false,
-                message = str(R.string.cloud_test_missing_config)
-            )
-            return
-        }
-
-        viewModelScope.launch {
+        cloudTestJob = viewModelScope.launch {
             _cloudTestStatus.value = CloudTestStatus(
                 isTesting = true,
                 success = null,
                 message = str(R.string.cloud_testing)
             )
-
-            val result: Result<String> = if (hasCloudLlm) {
-                val baseUrl = cfg.effectiveLlmBaseUrl()
-                val model = cfg.effectiveLlmModel()
-                val key = repo.getCloudLlmApiKey()
-                val validationError = validateCloudEndpoint(
-                    baseUrl = baseUrl,
-                    model = model,
-                    apiKey = key,
-                    requiresHttps = cfg.llmProvider.requiresHttps,
-                    requiresApiKey = cfg.llmProvider.requiresApiKey,
-                    providerLabel = cfg.llmProvider.label
+            try {
+                val outcome = runCloudConnectionChecks(
+                    cfg = cfg,
+                    sttApiKey = repo.getCloudSttApiKey(),
+                    llmApiKey = repo.getCloudLlmApiKey(),
+                    sttStageLabel = sttLabel,
+                    llmStageLabel = llmLabel,
+                    runSttProbe = { baseUrl, apiKey, model ->
+                        OpenAiCompatibleClient.transcribeSamples(
+                            baseUrl = baseUrl,
+                            apiKey = apiKey,
+                            model = model,
+                            samples = FloatArray(VoiceRecorder.SAMPLE_RATE / 4),
+                            sampleRate = VoiceRecorder.SAMPLE_RATE,
+                            language = repo.current.language
+                        )
+                    },
+                    runLlmProbe = { baseUrl, apiKey, model ->
+                        OpenAiCompatibleClient.polishText(
+                            baseUrl = baseUrl,
+                            apiKey = apiKey,
+                            model = model,
+                            systemPrompt = "Reply with OK.",
+                            userPrompt = "ping"
+                        )
+                    }
                 )
-                if (validationError != null) {
-                    Result.failure(IllegalArgumentException(validationError))
-                } else {
-                    OpenAiCompatibleClient.polishText(
-                        baseUrl = baseUrl,
-                        apiKey = key,
-                        model = model,
-                        systemPrompt = "Reply with OK.",
-                        userPrompt = "ping"
-                    ).map { cfg.llmProvider.shortLabel }
+
+                _cloudTestStatus.value = when (outcome) {
+                    is CloudConnectionCheckOutcome.MissingConfig -> CloudTestStatus(
+                        isTesting = false,
+                        success = false,
+                        message = str(R.string.cloud_test_missing_config)
+                    )
+
+                    is CloudConnectionCheckOutcome.ValidationFailed -> {
+                        val reason = when (val err = outcome.error) {
+                            is CloudStageValidationError.UrlRequired -> str(
+                                if (err.isStt) R.string.err_cloud_stt_url_required else R.string.err_cloud_llm_url_required
+                            )
+                            is CloudStageValidationError.HttpsRequired -> str(
+                                R.string.cloud_https_required,
+                                err.stageLabel
+                            )
+                            is CloudStageValidationError.ModelRequired -> str(
+                                if (err.isStt) R.string.err_cloud_stt_model_required else R.string.err_cloud_llm_model_required
+                            )
+                            is CloudStageValidationError.ApiKeyRequired -> str(
+                                R.string.cloud_key_required,
+                                err.stageLabel
+                            )
+                        }
+                        CloudTestStatus(
+                            isTesting = false,
+                            success = false,
+                            message = str(R.string.cloud_test_failed, reason)
+                        )
+                    }
+
+                    is CloudConnectionCheckOutcome.StageFailed -> {
+                        val detail = outcome.detail?.takeIf { it.isNotBlank() } ?: str(R.string.err_unknown)
+                        CloudTestStatus(
+                            isTesting = false,
+                            success = false,
+                            message = str(R.string.cloud_test_failed, "${outcome.stageLabel}: $detail")
+                        )
+                    }
+
+                    is CloudConnectionCheckOutcome.Success -> CloudTestStatus(
+                        isTesting = false,
+                        success = true,
+                        message = str(R.string.cloud_test_ok, outcome.verifiedStages.joinToString(" + "))
+                    )
                 }
-            } else {
-                val baseUrl = cfg.effectiveSttBaseUrl()
-                val model = cfg.effectiveSttModel()
-                val key = repo.getCloudSttApiKey()
-                val validationError = validateCloudEndpoint(
-                    baseUrl = baseUrl,
-                    model = model,
-                    apiKey = key,
-                    requiresHttps = cfg.sttProvider.requiresHttps,
-                    requiresApiKey = cfg.sttProvider.requiresApiKey,
-                    providerLabel = cfg.sttProvider.label
-                )
-                if (validationError != null) {
-                    Result.failure(IllegalArgumentException(validationError))
-                } else {
-                    OpenAiCompatibleClient.transcribeSamples(
-                        baseUrl = baseUrl,
-                        apiKey = key,
-                        model = model,
-                        samples = FloatArray(VoiceRecorder.SAMPLE_RATE / 4),
-                        sampleRate = VoiceRecorder.SAMPLE_RATE,
-                        language = repo.current.language
-                    ).map { cfg.sttProvider.shortLabel }
-                }
-            }
-
-            _cloudTestStatus.value = if (result.isSuccess) {
-                CloudTestStatus(
-                    isTesting = false,
-                    success = true,
-                    message = str(R.string.cloud_test_ok, result.getOrThrow())
-                )
-            } else {
-                val detail = result.exceptionOrNull()?.message ?: "error"
-                CloudTestStatus(
-                    isTesting = false,
-                    success = false,
-                    message = str(R.string.cloud_test_failed, detail)
-                )
+            } catch (e: CancellationException) {
+                throw e
             }
         }
-    }
-
-    private fun validateCloudEndpoint(
-        baseUrl: String,
-        model: String,
-        apiKey: String,
-        requiresHttps: Boolean,
-        requiresApiKey: Boolean,
-        providerLabel: String
-    ): String? {
-        if (baseUrl.isBlank()) return str(R.string.cloud_url_required)
-        if (requiresHttps && !baseUrl.startsWith("https://", ignoreCase = true)) {
-            return str(R.string.cloud_https_required, providerLabel)
-        }
-        if (model.isBlank()) return str(R.string.cloud_model_required)
-        if (requiresApiKey && apiKey.isBlank()) {
-            return str(R.string.cloud_key_required, providerLabel)
-        }
-        return null
     }
 
     private fun clearCloudTestStatus() {
-        if (_cloudTestStatus.value.message != null) {
+        cloudTestJob?.cancel()
+        cloudTestJob = null
+        if (_cloudTestStatus.value.isTesting || _cloudTestStatus.value.message != null) {
             _cloudTestStatus.value = CloudTestStatus()
         }
     }
@@ -827,6 +947,8 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        cloudTestJob?.cancel()
+        cancelVoiceEnrollmentIfRecording()
         audioPreview.stop()
     }
 

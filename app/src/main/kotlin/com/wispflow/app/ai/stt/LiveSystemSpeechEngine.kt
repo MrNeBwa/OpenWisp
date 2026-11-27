@@ -138,6 +138,33 @@ class LiveSystemSpeechEngine(private val context: Context) {
         }
     }
 
+    fun updateLanguage(language: String) {
+        mainHandler.post {
+            if (!isSessionActive || finishRequested) return@post
+            val nextTag = mapLanguageTag(language)
+            if (nextTag == activeLanguageTag) return@post
+            activeLanguageTag = nextTag
+            if (livePartial.isNotBlank()) {
+                committedSegments.add(livePartial.trim())
+                livePartial = ""
+                onPartialCallback?.invoke(stitchTranscript(committedSegments, ""))
+            }
+            consecutiveEmptyTimeouts = 0
+            cancelPendingRestart()
+            val oldRecognizer = recognizer
+            recognizer = null
+            try {
+                oldRecognizer?.cancel()
+            } catch (_: Exception) {
+            }
+            try {
+                oldRecognizer?.destroy()
+            } catch (_: Exception) {
+            }
+            scheduleNextCycle(RESTART_DELAY_MS)
+        }
+    }
+
     fun cancel() {
         mainHandler.post {
             stopInternal(clearCallbacks = true)
@@ -160,13 +187,15 @@ class LiveSystemSpeechEngine(private val context: Context) {
             override fun onReadyForSpeech(params: Bundle?) {}
 
             override fun onBeginningOfSpeech() {
+                if (recognizer !== sr) return
                 consecutiveEmptyTimeouts = 0
             }
 
             override fun onRmsChanged(rmsdB: Float) {
+                if (!isSessionActive || recognizer !== sr) return
                 val norm = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
                 _amplitude.value = norm
-                if (isSessionActive && sessionStartMs > 0L) {
+                if (sessionStartMs > 0L) {
                     _elapsedMs.value = System.currentTimeMillis() - sessionStartMs
                 }
             }
@@ -174,11 +203,12 @@ class LiveSystemSpeechEngine(private val context: Context) {
             override fun onBufferReceived(buffer: ByteArray?) {}
 
             override fun onEndOfSpeech() {
+                if (recognizer !== sr) return
                 _amplitude.value = 0f
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
-                if (!isSessionActive) return
+                if (!isSessionActive || recognizer !== sr) return
                 val text = partialResults
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
@@ -192,7 +222,7 @@ class LiveSystemSpeechEngine(private val context: Context) {
             }
 
             override fun onResults(results: Bundle?) {
-                if (!isSessionActive) return
+                if (!isSessionActive || recognizer !== sr) return
                 _amplitude.value = 0f
                 val best = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -216,7 +246,7 @@ class LiveSystemSpeechEngine(private val context: Context) {
             }
 
             override fun onError(error: Int) {
-                if (!isSessionActive) return
+                if (!isSessionActive || recognizer !== sr) return
                 _amplitude.value = 0f
                 if (livePartial.isNotBlank()) {
                     committedSegments.add(livePartial.trim())

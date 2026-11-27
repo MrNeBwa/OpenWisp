@@ -415,4 +415,79 @@
     <string name="cd_copy">Copy</string>
     <string name="cd_save_to_style">Save to Style</string>
     <string name="cd_search">Search</string>
+
+    <!-- Localized Audio Shield Engine Labels -->
+    <string name="audio_engine_off">Off</string>
+    <string name="audio_engine_dsp">Classical DSP</string>
+    <string name="audio_engine_gtcrn">GTCRN</string>
+    <string name="audio_engine_gtcrn_fallback">GTCRN (fallback)</string>
+    <string name="audio_engine_dpdfnet2">DPDFNet-2</string>
+    <string name="audio_engine_dpdfnet4">DPDFNet-4</string>
+    <string name="audio_engine_voxlock">VoxLock</string>
+    <string name="audio_engine_passthrough">Passthrough</string>
+
+    <!-- Localized Cloud Provider Stage Labels -->
+    <string name="cloud_stage_groq_stt">Groq STT</string>
+    <string name="cloud_stage_openai_stt">OpenAI STT</string>
+    <string name="cloud_stage_custom_stt">Custom STT</string>
+    <string name="cloud_stage_local_stt">Local STT</string>
+    <string name="cloud_stage_groq_llm">Groq LLM</string>
+    <string name="cloud_stage_openai_llm">OpenAI LLM</string>
+    <string name="cloud_stage_custom_llm">Custom LLM</string>
+    <string name="cloud_stage_local_llm">Local LLM</string>
+    <string name="cloud_stage_off_llm">Rule-based</string>
+
+    <!-- Localized Voiceprint & Pipeline Errors -->
+    <string name="err_unknown">Unknown error</string>
+    <string name="err_mic_permission">Microphone permission required</string>
+    <string name="err_mic_audio">Microphone audio error</string>
+    <string name="err_no_speech">No speech detected</string>
+    <string name="err_no_speech_in_noise">No speech detected in background noise</string>
+    <string name="err_live_unavailable">System speech recognition is unavailable on this device</string>
+    <string name="err_live_unavailable_code">Live speech recognition unavailable (code %1$s)</string>
+    <string name="err_live_start_failed">Speech recognizer failed to start</string>
+    <string name="err_live_network">Network error during Live speech recognition</string>
+    <string name="err_network_disabled">Network calls are disabled in current mode</string>
+    <string name="err_no_local_fallback_stt">No local speech model installed for offline fallback</string>
+    <string name="err_stt_load_failed">Failed to load local speech model</string>
+    <string name="err_processing_failed">Speech processing failed</string>
+    <string name="err_cloud_stt_url_required">Cloud STT base URL is required</string>
+    <string name="err_cloud_stt_model_required">Cloud STT model ID is required</string>
+    <string name="err_cloud_llm_url_required">Cloud LLM base URL is required</string>
+    <string name="err_cloud_llm_model_required">Cloud LLM model ID is required</string>
+    <string name="err_cloud_stt_failed">Cloud STT failed: %1$s</string>
+    <string name="err_cloud_llm_failed">Cloud LLM failed: %1$s</string>
+    <string name="err_cloud_stt_no_fallback">Cloud STT failed (%1$s) and no local speech model is downloaded</string>
+    <string name="err_voice_no_audio">No audio recorded</string>
+    <string name="err_voice_too_short">Voice sample too short (speak at least 2.5 s)</string>
+    <string name="err_voice_too_long">Voice sample too long (keep under 10 s)</string>
+    <string name="err_voice_too_quiet">Voice too quiet — speak clearly near the microphone</string>
+    <string name="err_voice_none_enrolled">No voiceprint enrolled</string>
+    <string name="err_voice_read_failed">Failed to read voiceprint audio</string>
+
+    <!-- Localized Model Catalog Badges & Descriptions -->
+    <string name="model_canary_180m_badge">EN · DE · ES · FR · Default</string>
+    <string name="model_canary_180m_desc">Compact multilingual NeMo Canary model with automatic punctuation, ideal for 6 GB+ phones.</string>
+    <string name="model_parakeet_06b_badge">25 EU langs · 8 GB+</string>
+    <string name="model_parakeet_06b_desc">25 European languages (EN, DE, RU, PL, …) with automatic punctuation.</string>
+    <string name="model_whisper_small_badge">99 langs · Compact</string>
+    <string name="model_whisper_small_desc">Compact Whisper model with custom dictionary prompt support across 99 languages.</string>
+    <string name="model_whisper_large_turbo_badge">99 langs · High accuracy</string>
+    <string name="model_whisper_large_turbo_desc">Quantized Whisper Large-v3-Turbo with custom dictionary prompt support.</string>
+    <string name="model_gigaam_ru_badge">RU specialist · ~0.2 s</string>
+    <string name="model_gigaam_ru_desc">Fast Conformer CTC INT8 model tuned specifically for Russian speech.</string>
+    <string name="model_qwen35_08b_badge">Default · 6 GB+</string>
+    <string name="model_qwen35_08b_desc">Ultra-fast EN/DE/multilingual cleanup and punctuation for compact memory devices.</string>
+    <string name="model_qwen35_2b_badge">Recommended · 8 GB+</string>
+    <string name="model_qwen35_2b_desc">Strong German &amp; English nuance, reliable register control, and crisp cleanup.</string>
+    <string name="model_qwen25_15b_badge">Balanced · Fast KV cache</string>
+    <string name="model_qwen25_15b_desc">Pure Transformer polisher with instant KV-cache prefix reuse.</string>
+    <string name="model_qwen3_4b_badge">Flagship · 12 GB+</string>
+    <string name="model_qwen3_4b_desc">Highest editorial quality for long-form rewriting on flagship devices.</string>
+    <string name="model_dpdfnet2_badge">Subway Shield</string>
+    <string name="model_dpdfnet2_desc">Dual-path neural speech denoiser built for heavy subway roar and train screech.</string>
+    <string name="model_dpdfnet4_badge">Max Suppression</string>
+    <string name="model_dpdfnet4_desc">Higher-capacity DPDFNet export for severe non-stationary background noise.</string>
+    <string name="model_voxlock_badge">Crowd Voice Lock</string>
+    <string name="model_voxlock_desc">Target-speaker isolation using your 3–5 s voiceprint to filter out nearby speech.</string>
 </resources>

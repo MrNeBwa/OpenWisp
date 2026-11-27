@@ -415,4 +415,79 @@
     <string name="cd_copy">Kopieren</string>
     <string name="cd_save_to_style">Zum Stil speichern</string>
     <string name="cd_search">Suchen</string>
+
+    <!-- Localized Audio Shield Engine Labels -->
+    <string name="audio_engine_off">Aus</string>
+    <string name="audio_engine_dsp">Klassischer DSP</string>
+    <string name="audio_engine_gtcrn">GTCRN</string>
+    <string name="audio_engine_gtcrn_fallback">GTCRN (Fallback)</string>
+    <string name="audio_engine_dpdfnet2">DPDFNet-2</string>
+    <string name="audio_engine_dpdfnet4">DPDFNet-4</string>
+    <string name="audio_engine_voxlock">VoxLock</string>
+    <string name="audio_engine_passthrough">Direktsignal</string>
+
+    <!-- Localized Cloud Provider Stage Labels -->
+    <string name="cloud_stage_groq_stt">Groq STT</string>
+    <string name="cloud_stage_openai_stt">OpenAI STT</string>
+    <string name="cloud_stage_custom_stt">Eigenes STT</string>
+    <string name="cloud_stage_local_stt">Lokales STT</string>
+    <string name="cloud_stage_groq_llm">Groq LLM</string>
+    <string name="cloud_stage_openai_llm">OpenAI LLM</string>
+    <string name="cloud_stage_custom_llm">Eigenes LLM</string>
+    <string name="cloud_stage_local_llm">Lokales LLM</string>
+    <string name="cloud_stage_off_llm">Regelbasiert</string>
+
+    <!-- Localized Voiceprint & Pipeline Errors -->
+    <string name="err_unknown">Unbekannter Fehler</string>
+    <string name="err_mic_permission">Mikrofonberechtigung erforderlich</string>
+    <string name="err_mic_audio">Mikrofon-Audiofehler</string>
+    <string name="err_no_speech">Keine Sprache erkannt</string>
+    <string name="err_no_speech_in_noise">Keine Sprache im Hintergrundgeräusch erkannt</string>
+    <string name="err_live_unavailable">System-Spracherkennung ist auf diesem Gerät nicht verfügbar</string>
+    <string name="err_live_unavailable_code">Live-Spracherkennung nicht verfügbar (Code %1$s)</string>
+    <string name="err_live_start_failed">Spracherkennung konnte nicht gestartet werden</string>
+    <string name="err_live_network">Netzwerkfehler bei der Live-Spracherkennung</string>
+    <string name="err_network_disabled">Netzwerkverbindungen sind im aktuellen Modus deaktiviert</string>
+    <string name="err_no_local_fallback_stt">Kein lokales Sprachmodell für Offline-Fallback installiert</string>
+    <string name="err_stt_load_failed">Lokales Sprachmodell konnte nicht geladen werden</string>
+    <string name="err_processing_failed">Sprachverarbeitung fehlgeschlagen</string>
+    <string name="err_cloud_stt_url_required">Basis-URL für Cloud-STT erforderlich</string>
+    <string name="err_cloud_stt_model_required">Modell-ID für Cloud-STT erforderlich</string>
+    <string name="err_cloud_llm_url_required">Basis-URL für Cloud-LLM erforderlich</string>
+    <string name="err_cloud_llm_model_required">Modell-ID für Cloud-LLM erforderlich</string>
+    <string name="err_cloud_stt_failed">Cloud-STT fehlgeschlagen: %1$s</string>
+    <string name="err_cloud_llm_failed">Cloud-LLM fehlgeschlagen: %1$s</string>
+    <string name="err_cloud_stt_no_fallback">Cloud-STT fehlgeschlagen (%1$s) und kein lokales Sprachmodell geladen</string>
+    <string name="err_voice_no_audio">Kein Audio aufgenommen</string>
+    <string name="err_voice_too_short">Stimmprobe zu kurz (mindestens 2,5 s sprechen)</string>
+    <string name="err_voice_too_long">Stimmprobe zu lang (unter 10 s bleiben)</string>
+    <string name="err_voice_too_quiet">Stimme zu leise — deutlich nahe am Mikrofon sprechen</string>
+    <string name="err_voice_none_enrolled">Kein Stimmprofil eingerichtet</string>
+    <string name="err_voice_read_failed">Stimmprofil-Audio konnte nicht gelesen werden</string>
+
+    <!-- Localized Model Catalog Badges & Descriptions -->
+    <string name="model_canary_180m_badge">EN · DE · ES · FR · Standard</string>
+    <string name="model_canary_180m_desc">Kompaktes mehrsprachiges NeMo-Canary-Modell mit automatischer Zeichensetzung, ideal ab 6 GB RAM.</string>
+    <string name="model_parakeet_06b_badge">25 EU-Sprachen · ab 8 GB</string>
+    <string name="model_parakeet_06b_desc">25 europäische Sprachen (EN, DE, RU, PL, …) mit automatischer Zeichensetzung.</string>
+    <string name="model_whisper_small_badge">99 Sprachen · Kompakt</string>
+    <string name="model_whisper_small_desc">Kompaktes Whisper-Modell mit Wörterbuch-Prompt für 99 Sprachen.</string>
+    <string name="model_whisper_large_turbo_badge">99 Sprachen · Hohe Genauigkeit</string>
+    <string name="model_whisper_large_turbo_desc">Quantisiertes Whisper Large-v3-Turbo mit Unterstützung für eigenes Wörterbuch.</string>
+    <string name="model_gigaam_ru_badge">RU-Spezialist · ~0,2 s</string>
+    <string name="model_gigaam_ru_desc">Schnelles Conformer-CTC-INT8-Modell speziell für russische Sprache.</string>
+    <string name="model_qwen35_08b_badge">Standard · ab 6 GB</string>
+    <string name="model_qwen35_08b_desc">Ultraschnelle EN/DE/mehrsprachige Bereinigung und Zeichensetzung für kompakte Geräte.</string>
+    <string name="model_qwen35_2b_badge">Empfohlen · ab 8 GB</string>
+    <string name="model_qwen35_2b_desc">Starke deutsche &amp; englische Nuancen, sichere du/Sie-Kontrolle und präzise Bereinigung.</string>
+    <string name="model_qwen25_15b_badge">Ausgewogen · Schneller KV-Cache</string>
+    <string name="model_qwen25_15b_desc">Reiner Transformer-Editor mit sofortiger KV-Cache-Wiederverwendung.</string>
+    <string name="model_qwen3_4b_badge">Flaggschiff · ab 12 GB</string>
+    <string name="model_qwen3_4b_desc">Höchste redaktionelle Qualität für längere Texte auf Flaggschiff-Geräten.</string>
+    <string name="model_dpdfnet2_badge">U-Bahn-Schutz</string>
+    <string name="model_dpdfnet2_desc">Neuronaler Dual-Path-Entrauscher gegen starkes U-Bahn-Rauschen und Bremsquietschen.</string>
+    <string name="model_dpdfnet4_badge">Maximale Dämpfung</string>
+    <string name="model_dpdfnet4_desc">Größeres DPDFNet-Modell für extreme, stark wechselnde Hintergrundgeräusche.</string>
+    <string name="model_voxlock_badge">Stimmen-Fokus</string>
+    <string name="model_voxlock_desc">Isoliert deine Stimme anhand deines 3–5-s-Stimmprofils und blendet fremde Stimmen aus.</string>
 </resources>

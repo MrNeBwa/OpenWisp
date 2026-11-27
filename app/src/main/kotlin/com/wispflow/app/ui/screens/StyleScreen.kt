@@ -37,7 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +70,7 @@ import com.wispflow.app.ui.components.MinimalSegmentedControl
 import com.wispflow.app.ui.components.MinimalSwitchRow
 import com.wispflow.app.ui.components.MinimalTextField
 import com.wispflow.app.ui.components.SpectrumVisualizer
+import com.wispflow.app.ui.components.localizedVoiceErrorRes
 import com.wispflow.app.ui.theme.LocalWispPalette
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -102,9 +103,9 @@ fun StyleScreen(
     var showPromptPreview by remember { mutableStateOf(false) }
     var showCreateProfileDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(voiceState.isRecording, voiceElapsedMs >= 9_000L) {
-        if (voiceState.isRecording && voiceElapsedMs >= 9_000L) {
-            vm.stopAndSaveVoiceEnrollment()
+    DisposableEffect(Unit) {
+        onDispose {
+            vm.cancelVoiceEnrollmentIfRecording()
         }
     }
 
@@ -302,9 +303,10 @@ fun StyleScreen(
             }
 
             voiceState.error?.let { err ->
+                val localizedErr = localizedVoiceErrorRes(err)?.let { stringResource(it) } ?: err
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = err,
+                    text = localizedErr,
                     fontSize = 12.sp,
                     color = palette.danger
                 )

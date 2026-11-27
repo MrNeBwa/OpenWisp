@@ -28,12 +28,25 @@ class WispApplication : Application() {
         super.onCreate()
         instance = this
         settingsRepository = SettingsRepository(this)
+        val systemPerAppLocale = LocaleHelper.readSystemPerAppLocale(this)
+        if (systemPerAppLocale != null && systemPerAppLocale != settingsRepository.current.appLocale) {
+            settingsRepository.update { it.copy(appLocale = systemPerAppLocale) }
+        }
         LocaleHelper.saveLocale(this, settingsRepository.current.appLocale)
         modelDownloader = ModelDownloader(this)
         audioPreviewPlayer = AudioPreviewPlayer()
         voiceEnrollmentManager = VoiceEnrollmentManager(this, audioPreviewPlayer)
         deviceProfile = DeviceCapabilities.inspect(this)
-        pipeline = WispPipeline(this, settingsRepository)
+        pipeline = WispPipeline(
+            context = this,
+            settingsRepo = settingsRepository,
+            onBeforeStartRecording = {
+                if (voiceEnrollmentManager.state.value.isRecording) {
+                    voiceEnrollmentManager.cancelEnrollment()
+                }
+                audioPreviewPlayer.stop()
+            }
+        )
     }
 
     companion object {
