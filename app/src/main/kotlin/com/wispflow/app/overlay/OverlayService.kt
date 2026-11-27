@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -23,13 +24,16 @@ import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.wispflow.app.MainActivity
 import com.wispflow.app.R
 import com.wispflow.app.WispApplication
+import com.wispflow.app.ai.DictationMode
 import com.wispflow.app.ai.PipelineState
+import com.wispflow.app.data.LocaleHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,6 +44,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -56,6 +61,7 @@ class OverlayService : Service() {
     private var trashAttached = false
 
     private val isShrunkFlow = MutableStateFlow(false)
+    private val configRevisionFlow = MutableStateFlow(0)
     private var shrinkTimerJob: Job? = null
     private var autoDismissToastJob: Job? = null
     private var snapAnimator: ValueAnimator? = null
@@ -63,11 +69,25 @@ class OverlayService : Service() {
     private val app: WispApplication
         get() = application as WispApplication
 
+    private fun localizedResContext(): Context {
+        return LocaleHelper.localizedContext(this, app.settingsRepository.current.appLocale)
+    }
+
+    private fun str(@StringRes id: Int): String = localizedResContext().getString(id)
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (_isRunning.value) {
+            startForegroundSafely()
+            configRevisionFlow.update { it + 1 }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -79,7 +99,7 @@ class OverlayService : Service() {
         if (!hasRequiredPermissions(this)) {
             Toast.makeText(
                 this,
-                "WispFlow: нужны разрешения на микрофон и «Поверх других окон»",
+                str(R.string.err_missing_permissions),
                 Toast.LENGTH_LONG
             ).show()
             stopSelf()
@@ -115,13 +135,14 @@ class OverlayService : Service() {
     }
 
     private fun startForegroundSafely() {
+        val resCtx = localizedResContext()
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Плавающая кнопка WispFlow",
+            resCtx.getString(R.string.notif_channel_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Поддерживает работу плавающей кнопки голосового ввода"
+            description = resCtx.getString(R.string.notif_channel_desc)
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
@@ -135,6 +156,13 @@ class OverlayService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val dictateIntent = PendingIntent.getService(
+            this,
+            3,
+            Intent(this, OverlayService::class.java).apply { action = ACTION_TOGGLE_RECORD },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
         val stopIntent = PendingIntent.getService(
             this,
             2,
@@ -144,11 +172,12 @@ class OverlayService : Service() {
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_wisp_tile)
-            .setContentTitle("WispFlow")
-            .setContentText("Плавающая кнопка активна · нажатие или удержание")
+            .setContentTitle(resCtx.getString(R.string.notif_overlay_title))
+            .setContentText(resCtx.getString(R.string.notif_overlay_text))
             .setContentIntent(openIntent)
             .setOngoing(true)
-            .addAction(0, "Скрыть", stopIntent)
+            .addAction(0, resCtx.getString(R.string.notif_action_dictate), dictateIntent)
+            .addAction(0, resCtx.getString(R.string.notif_action_stop), stopIntent)
             .build()
 
         val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -207,19 +236,19 @@ class OverlayService : Service() {
                 override fun onCopyText(text: String) {
                     hapticTap(strong = false)
                     app.pipeline.copyToClipboard(text)
-                    Toast.makeText(this@OverlayService, "Скопировано", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@OverlayService, str(R.string.overlay_copied_short), Toast.LENGTH_SHORT).show()
                 }
 
                 override fun onInsertText(text: String) {
                     hapticTap(strong = false)
                     val ok = app.pipeline.insertNow(text)
                     if (ok) {
-                        Toast.makeText(this@OverlayService, "Вставлено", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@OverlayService, str(R.string.overlay_inserted_toast), Toast.LENGTH_SHORT).show()
                         app.pipeline.dismissResult()
                     } else {
                         Toast.makeText(
                             this@OverlayService,
-                            "Скопировано (включи авто-вставку в Спецвозможностях)",
+                            str(R.string.overlay_accessibility_hint),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -228,7 +257,7 @@ class OverlayService : Service() {
                 override fun onAddSampleToStyle(text: String) {
                     hapticTap(strong = false)
                     app.settingsRepository.addPersonalSample(text)
-                    Toast.makeText(this@OverlayService, "Сохранено в образцы стиля", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@OverlayService, str(R.string.toast_saved_to_style), Toast.LENGTH_SHORT).show()
                 }
 
                 override fun onOpenApp() {
@@ -237,6 +266,32 @@ class OverlayService : Service() {
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                         }
                     )
+                }
+
+                override fun onOpenModels() {
+                    app.pipeline.dismissResult()
+                    startActivity(
+                        Intent(this@OverlayService, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            putExtra(MainActivity.EXTRA_OPEN_TAB, MainActivity.TAB_MODELS)
+                        }
+                    )
+                }
+
+                override fun onSwitchToLiveMode() {
+                    hapticTap(strong = false)
+                    app.settingsRepository.update { it.copy(dictationMode = DictationMode.LIVE_SYSTEM) }
+                    app.pipeline.dismissResult()
+                    app.pipeline.startRecording(pushToTalk = false)
+                }
+
+                override fun onToggleQuickLanguage() {
+                    hapticTap(strong = false)
+                    val updated = app.settingsRepository.update { s ->
+                        val nextLang = if (s.language.equals("de", ignoreCase = true)) "en" else "de"
+                        s.copy(language = nextLang)
+                    }
+                    app.pipeline.updateLiveRecordingLanguage(updated.language)
                 }
 
                 override fun onDragStart() {
@@ -289,17 +344,23 @@ class OverlayService : Service() {
         windowManager.addView(view, params)
         scheduleIdleShrink()
 
-        // Reactively render state, settings, shrink state, and contextual text-field visibility
+        // Reactively render state, theme, locale, shrink state, config changes, and text-field visibility
         serviceScope.launch {
             var lastWasIdle = true
+            var lastNotifLocale = saved.appLocale
             combine(
                 app.pipeline.state,
                 app.settingsRepository.settings,
                 isShrunkFlow,
-                WispAccessibilityService.isEditableFocused
-            ) { st, settings, shrunk, editableFocused ->
-                Quad(st, settings, shrunk, editableFocused)
-            }.collect { (st, settings, shrunk, editableFocused) ->
+                WispAccessibilityService.isEditableFocused,
+                configRevisionFlow
+            ) { st, settings, shrunk, editableFocused, configRev ->
+                RenderTuple(st, settings, shrunk, editableFocused, configRev)
+            }.collect { (st, settings, shrunk, editableFocused, configRev) ->
+                if (settings.appLocale != lastNotifLocale) {
+                    lastNotifLocale = settings.appLocale
+                    startForegroundSafely()
+                }
                 val shouldShow = when {
                     st !is PipelineState.Idle -> true
                     !settings.showOnlyInTextFields -> true
@@ -309,19 +370,20 @@ class OverlayService : Service() {
                 pillView?.visibility = if (shouldShow) View.VISIBLE else View.GONE
 
                 val config = OverlayRenderConfig(
-                    theme = settings.bubbleTheme,
+                    appTheme = settings.appTheme,
                     scale = settings.bubbleScale,
                     opacity = settings.bubbleOpacity,
-                    isShrunk = shrunk && settings.autoShrinkBubble && st is PipelineState.Idle
+                    isShrunk = shrunk && settings.autoShrinkBubble && st is PipelineState.Idle,
+                    dictationLanguage = settings.language,
+                    appLocale = settings.appLocale,
+                    configRevision = configRev
                 )
                 pillView?.render(st, config)
 
                 val isIdleNow = st is PipelineState.Idle
                 if (lastWasIdle && !isIdleNow) {
-                    // Expanding from bubble -> position cleanly inside screen (centered horizontally if near edge)
                     positionExpandedOverlay()
                 } else if (!lastWasIdle && isIdleNow) {
-                    // Collapsing back to bubble -> restore user's docked edge position
                     restoreIdleBubblePosition(settings.overlayX, settings.overlayY)
                 } else {
                     clampOverlayIntoScreen()
@@ -340,12 +402,16 @@ class OverlayService : Service() {
             }
         }
 
-        // Smooth 30–60fps waveform animation loop
+        // Smooth 30fps real 9-band spectrum / RMS waveform animation loop
         serviceScope.launch {
             while (isActive) {
-                when (app.pipeline.state.value) {
+                when (val st = app.pipeline.state.value) {
                     is PipelineState.Recording -> {
-                        pillView?.updateAmplitude(app.pipeline.amplitude.value)
+                        if (st.isLiveSystem) {
+                            pillView?.updateAmplitude(app.pipeline.amplitude.value)
+                        } else {
+                            pillView?.updateSpectrumBands(app.pipeline.spectrumBands.value)
+                        }
                         pillView?.updateElapsed(app.pipeline.elapsedMs.value)
                         delay(33L)
                     }
@@ -376,7 +442,7 @@ class OverlayService : Service() {
             return
         }
         shrinkTimerJob = serviceScope.launch {
-            delay(5000L)
+            delay(6000L)
             if (app.pipeline.state.value is PipelineState.Idle) {
                 isShrunkFlow.value = true
             }
@@ -559,7 +625,7 @@ class OverlayService : Service() {
         }
     }
 
-    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+    private data class RenderTuple<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
 
     companion object {
         private const val CHANNEL_ID = "wispflow_overlay"
