@@ -33,6 +33,7 @@ int g_loaded_decode_threads = 4;
 int g_loaded_batch_threads = 5;
 int g_loaded_ctx = 2048;
 bool g_loaded_gpu = false;
+bool g_loaded_quantize_kv = true;
 bool g_lm_head_warmed = false;
 std::string g_backend_name = "CPU ARM64";
 std::vector<llama_token> g_cached_tokens;
@@ -104,9 +105,16 @@ void compute_safe_thread_counts(
         int& outDecodeThreads,
         int& outBatchThreads) {
     long totalCpus = std::max<long>(2L, sysconf(_SC_NPROCESSORS_CONF));
-    int maxBatch = perfCores.size() >= 3
-            ? std::min(6, static_cast<int>(perfCores.size()))
-            : std::min(6, static_cast<int>(totalCpus));
+    if (perfCores.size() <= 2) {
+        // On 2-big+6-little SoCs (e.g. SM7150), do not pin threads exclusively to 2 cores
+        // when requestedThreads > 2; allow OS scheduling across all cores up to 4 threads.
+        int maxThreads = std::min(4, static_cast<int>(totalCpus));
+        outBatchThreads = std::max(2, std::min(requestedThreads, maxThreads));
+        outDecodeThreads = std::max(2, std::min(requestedThreads, maxThreads));
+        return;
+    }
+
+    int maxBatch = std::min(6, static_cast<int>(perfCores.size()));
     // Leave at least 1 performance core free during single-token decode so Android UI/audio
     // never preempts a barrier worker and triggers spin-wait livelock.
     int maxDecode = std::max(2, std::min(5, maxBatch - 1));
@@ -124,7 +132,10 @@ ggml_threadpool_t create_threadpool(int nThreads, const std::vector<int>& perfCo
     tpp.strict_cpu = false;
     tpp.paused = false;
 
-    if (perfCores.size() >= static_cast<size_t>(nThreads)) {
+    // Only set cpumask when enough performance cores exist; on 2-big-core SoCs with >2 threads
+    // leave cpumask unset so the OS scheduler spans all cores cleanly.
+    if (perfCores.size() >= static_cast<size_t>(nThreads) &&
+        (perfCores.size() > 2 || nThreads <= 2)) {
         std::memset(tpp.cpumask, 0, sizeof(tpp.cpumask));
         for (int cpuId : perfCores) {
             if (cpuId >= 0 && cpuId < GGML_MAX_N_THREADS) {
@@ -325,7 +336,7 @@ void free_locked() {
     g_loaded_path.clear();
 }
 
-bool create_context_locked(int targetCtx, int requestedThreads, bool offloadKqv) {
+bool create_context_locked(int targetCtx, int requestedThreads, bool offloadKqv, bool quantizeKv) {
     const int32_t trainedCtx = llama_model_n_ctx_train(g_model);
     if (trainedCtx > 0 && targetCtx > trainedCtx) {
         targetCtx = trainedCtx;
@@ -343,12 +354,22 @@ bool create_context_locked(int targetCtx, int requestedThreads, bool offloadKqv)
     cparams.n_threads = decodeThreads;
     cparams.n_threads_batch = batchThreads;
     cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
+    if (quantizeKv) {
+        cparams.type_k = GGML_TYPE_Q8_0;
+        cparams.type_v = GGML_TYPE_Q8_0;
+    }
     cparams.offload_kqv = offloadKqv;
     cparams.abort_callback = abort_callback;
     cparams.abort_callback_data = nullptr;
     cparams.no_perf = true;
 
     g_ctx = llama_init_from_model(g_model, cparams);
+    if (!g_ctx && quantizeKv) {
+        LOGI("Q8_0 KV cache init failed; falling back to F16 KV cache");
+        cparams.type_k = GGML_TYPE_F16;
+        cparams.type_v = GGML_TYPE_F16;
+        g_ctx = llama_init_from_model(g_model, cparams);
+    }
     if (g_ctx) {
         g_loaded_ctx = targetCtx;
         g_cached_tokens.clear();
@@ -465,7 +486,8 @@ Java_com_wispflow_llama_LlamaEngine_nativeLoadModel(
         jbyteArray jPathUtf8,
         jint nCtx,
         jint nThreads,
-        jboolean useGpu) {
+        jboolean useGpu,
+        jboolean quantizeKv) {
     ensure_backend();
     std::string path = jbytes_to_string(env, jPathUtf8);
     if (path.empty()) return JNI_FALSE;
@@ -473,9 +495,11 @@ Java_com_wispflow_llama_LlamaEngine_nativeLoadModel(
     const int targetCtx = std::max(512, std::min(4096, static_cast<int>(nCtx)));
     const int reqThreads = std::max(2, std::min(6, static_cast<int>(nThreads)));
     const bool wantGpu = (useGpu == JNI_TRUE);
+    const bool wantQuantizeKv = (quantizeKv == JNI_TRUE);
 
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (g_model && g_ctx && g_loaded_path == path && g_loaded_ctx == targetCtx && g_loaded_gpu == wantGpu) {
+    if (g_model && g_ctx && g_loaded_path == path && g_loaded_ctx == targetCtx &&
+        g_loaded_gpu == wantGpu && g_loaded_quantize_kv == wantQuantizeKv) {
         if (g_loaded_req_threads != reqThreads) {
             attach_threadpools_locked(reqThreads);
         }
@@ -491,9 +515,10 @@ Java_com_wispflow_llama_LlamaEngine_nativeLoadModel(
     llama_model_params mparams = llama_model_default_params();
     mparams.n_gpu_layers = tryGpu ? 99 : 0;
 
-    LOGI("Loading GGUF model: %s (tryGpu=%d, gpu=%s)", path.c_str(), tryGpu ? 1 : 0, gpuDesc.c_str());
+    LOGI("Loading GGUF model: %s (tryGpu=%d, gpu=%s, q8Kv=%d)",
+         path.c_str(), tryGpu ? 1 : 0, gpuDesc.c_str(), wantQuantizeKv ? 1 : 0);
     g_model = llama_model_load_from_file(path.c_str(), mparams);
-    if (g_model && !create_context_locked(targetCtx, reqThreads, tryGpu)) {
+    if (g_model && !create_context_locked(targetCtx, reqThreads, tryGpu, wantQuantizeKv)) {
         llama_model_free(g_model);
         g_model = nullptr;
     }
@@ -503,7 +528,7 @@ Java_com_wispflow_llama_LlamaEngine_nativeLoadModel(
         tryGpu = false;
         mparams.n_gpu_layers = 0;
         g_model = llama_model_load_from_file(path.c_str(), mparams);
-        if (g_model && !create_context_locked(targetCtx, reqThreads, false)) {
+        if (g_model && !create_context_locked(targetCtx, reqThreads, false, wantQuantizeKv)) {
             llama_model_free(g_model);
             g_model = nullptr;
         }
@@ -519,10 +544,11 @@ Java_com_wispflow_llama_LlamaEngine_nativeLoadModel(
             std::chrono::steady_clock::now() - t0).count();
     g_loaded_path = path;
     g_loaded_gpu = wantGpu;
+    g_loaded_quantize_kv = wantQuantizeKv;
     g_backend_name = tryGpu ? gpuDesc : "CPU ARM64";
-    LOGI("GGUF loaded in %lld ms on %s (ctx=%d, decode=%d, batch=%d)",
+    LOGI("GGUF loaded in %lld ms on %s (ctx=%d, decode=%d, batch=%d, q8Kv=%d)",
          static_cast<long long>(loadMs), g_backend_name.c_str(),
-         g_loaded_ctx, g_loaded_decode_threads, g_loaded_batch_threads);
+         g_loaded_ctx, g_loaded_decode_threads, g_loaded_batch_threads, wantQuantizeKv ? 1 : 0);
     return JNI_TRUE;
 }
 

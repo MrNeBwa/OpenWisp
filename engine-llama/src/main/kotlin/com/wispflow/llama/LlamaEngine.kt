@@ -16,7 +16,8 @@ object LlamaEngine {
         pathUtf8: ByteArray,
         nCtx: Int,
         nThreads: Int,
-        useGpu: Boolean
+        useGpu: Boolean,
+        quantizeKv: Boolean
     ): Boolean
 
     private external fun nativeWarmupSystemPrompt(systemUtf8: ByteArray): Boolean
@@ -46,16 +47,28 @@ object LlamaEngine {
     var loadedUseGpu: Boolean = false
         private set
 
+    @Volatile
+    var loadedQuantizeKvCache: Boolean = true
+        private set
+
     suspend fun loadModel(
         modelPath: String,
         contextSize: Int = 2048,
-        threads: Int = 6,
-        useGpu: Boolean = false
+        threads: Int = 4,
+        useGpu: Boolean = false,
+        quantizeKvCache: Boolean = true
     ): Boolean = withContext(Dispatchers.IO) {
-        val ok = nativeLoadModel(modelPath.toByteArray(Charsets.UTF_8), contextSize, threads, useGpu)
+        val ok = nativeLoadModel(
+            modelPath.toByteArray(Charsets.UTF_8),
+            contextSize,
+            threads,
+            useGpu,
+            quantizeKvCache
+        )
         if (ok) {
             loadedModelPath = modelPath
             loadedUseGpu = useGpu
+            loadedQuantizeKvCache = quantizeKvCache
         } else {
             loadedModelPath = null
         }
