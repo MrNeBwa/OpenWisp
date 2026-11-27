@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WispFlow</string>
+    <string name="tile_label">WispFlow</string>
+    <string name="accessibility_service_label">WispFlow — авто-вставка</string>
+    <string name="accessibility_service_description">Позволяет WispFlow вставлять продиктованный текст прямо в активное поле ввода в мессенджерах и других приложениях. Обработка выполняется локально на устройстве.</string>
+</resources>

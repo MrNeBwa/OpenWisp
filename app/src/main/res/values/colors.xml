@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#0A0A0C</color>
+    <color name="wisp_bg">#0A0A0C</color>
+    <color name="wisp_accent">#E4CCF7</color>
+    <color name="wisp_primary">#F2F2EC</color>
+</resources>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Adaptive-icon safe-zone capsule (x: 24..84, y: 34..74) -->
+    <path
+        android:fillColor="#E4CCF7"
+        android:pathData="M44,34h20a20,20 0,0 1,20 20a20,20 0,0 1,-20 20H44a20,20 0,0 1,-20 -20a20,20 0,0 1,20 -20z" />
+    <!-- Minimal 5-bar waveform mark in obsidian charcoal -->
+    <path
+        android:fillColor="#141418"
+        android:pathData="M37,50h3.6a1.8,1.8 0,0 1,1.8 1.8v4.4a1.8,1.8 0,0 1,-1.8 1.8H37a1.8,1.8 0,0 1,-1.8 -1.8v-4.4A1.8,1.8 0,0 1,37 50z" />
+    <path
+        android:fillColor="#141418"
+        android:pathData="M44.6,45h3.6a1.8,1.8 0,0 1,1.8 1.8v14.4a1.8,1.8 0,0 1,-1.8 1.8h-3.6a1.8,1.8 0,0 1,-1.8 -1.8V46.8A1.8,1.8 0,0 1,44.6 45z" />
+    <path
+        android:fillColor="#141418"
+        android:pathData="M52.2,41h3.6a1.8,1.8 0,0 1,1.8 1.8v22.4a1.8,1.8 0,0 1,-1.8 1.8h-3.6a1.8,1.8 0,0 1,-1.8 -1.8V42.8A1.8,1.8 0,0 1,52.2 41z" />
+    <path
+        android:fillColor="#141418"
+        android:pathData="M59.8,46h3.6a1.8,1.8 0,0 1,1.8 1.8v12.4a1.8,1.8 0,0 1,-1.8 1.8h-3.6a1.8,1.8 0,0 1,-1.8 -1.8V47.8A1.8,1.8 0,0 1,59.8 46z" />
+    <path
+        android:fillColor="#141418"
+        android:pathData="M67.4,48.5h3.6a1.8,1.8 0,0 1,1.8 1.8v7.4a1.8,1.8 0,0 1,-1.8 1.8h-3.6a1.8,1.8 0,0 1,-1.8 -1.8v-7.4A1.8,1.8 0,0 1,67.4 48.5z" />
+</vector>

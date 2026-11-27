@@ -1,0 +1,33 @@
+# Gradle & Android build artifacts
+.gradle/
+.kotlin/
+build/
+*/build/
+*/.cxx/
+local.properties
+
+# Keystores & signing secrets
+*.jks
+*.keystore
+keystore.properties
+
+# Packaged binaries
+*.apk
+*.aab
+
+# IDE & local worktrees/metadata
+.idea/
+*.iml
+.worktrees/
+.superpowers/
+
+# Large third-party dependencies fetched by scripts/setup-deps.sh
+app/libs/*.aar
+app/src/main/assets/models/*.onnx
+
+# Unmanaged third_party Vulkan host toolchain artifacts (llama.cpp & whisper.cpp are git submodules)
+third_party/SPIRV-Headers/
+third_party/spirv-prefix/
+third_party/Vulkan-Hpp/
+third_party/vulkan-include/
+third_party/host-vulkan-toolchain.cmake

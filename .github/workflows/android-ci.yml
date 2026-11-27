@@ -1,0 +1,151 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Verify Dependencies & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK & CMake
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache bundled dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/libs/sherpa-onnx-2.0.3.aar
+            app/src/main/assets/models
+          key: openwisp-deps-${{ hashFiles('scripts/setup-deps.sh') }}
+
+      - name: Fetch & verify bundled dependencies
+        run: |
+          chmod +x gradlew scripts/setup-deps.sh
+          ./scripts/setup-deps.sh
+
+      - name: Run dependency verification & unit tests
+        run: ./gradlew :app:verifyBundledDeps :app:testDebugUnitTest
+
+  build-release:
+    name: Build Release (${{ matrix.variant }})
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: universal
+            arch: armv8-a
+          - variant: dotprod
+            arch: armv8.2-a+fp16+dotprod
+          - variant: flagship-i8mm
+            arch: armv8.2-a+fp16+dotprod+i8mm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK & CMake
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache bundled dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/libs/sherpa-onnx-2.0.3.aar
+            app/src/main/assets/models
+          key: openwisp-deps-${{ hashFiles('scripts/setup-deps.sh') }}
+
+      - name: Fetch & verify bundled dependencies
+        run: |
+          chmod +x gradlew scripts/setup-deps.sh
+          ./scripts/setup-deps.sh
+
+      - name: Decode release keystore (if configured)
+        env:
+          OPENWISP_KEYSTORE_BASE64: ${{ secrets.OPENWISP_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -n "${OPENWISP_KEYSTORE_BASE64:-}" ]]; then
+            echo "$OPENWISP_KEYSTORE_BASE64" | base64 --decode > openwisp-release.jks
+            echo "OPENWISP_STORE_FILE=${GITHUB_WORKSPACE}/openwisp-release.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build ARM64 release APK (${{ matrix.variant }})
+        env:
+          OPENWISP_STORE_PASSWORD: ${{ secrets.OPENWISP_STORE_PASSWORD }}
+          OPENWISP_KEY_ALIAS: ${{ secrets.OPENWISP_KEY_ALIAS }}
+          OPENWISP_KEY_PASSWORD: ${{ secrets.OPENWISP_KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleRelease -PwispArmArch=${{ matrix.arch }}
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/openwisp-arm64-${{ matrix.variant }}.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwisp-arm64-${{ matrix.variant }}
+          path: dist/openwisp-arm64-${{ matrix.variant }}.apk
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/openwisp-arm64-*.apk
+          generate_release_notes: true
