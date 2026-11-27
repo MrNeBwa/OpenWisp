@@ -27,7 +27,7 @@ Videos beat text walls by 5–10× on `r/LocalLLaMA`, `r/Android`, `r/de_EDV`, X
 | `0:05–0:13` | Speak a messy EN or DE message with fillers and a self-correction (*"Ähm, ich bin gerade in der U8, warte nein, in zehn Minuten am Alexanderplatz, kannst du schon mal bestellen?"*). | *"Speaking naturally over train roar"* |
 | `0:13–0:20` | OpenWisp A/B audio preview toggle: play 3 s **Raw mic** (loud roar) → tap **Clean** (isolated crisp voice via DPDFNet-2 / VoxLock). | *"Raw mic vs. on-device neural Noise Shield (+27 dB SNR)"* |
 | `0:20–0:26` | Canary 180M Flash transcribes → Qwen 3.5 0.8B cleans fillers & self-correction → auto-inserts clean text into chat. | *"Canary 180M + Qwen 3.5 0.8B · 100% offline on a 6 GB Snapdragon 732G"* |
-| `0:26–0:30` | Quick 2-second flash of Obsidian → Paper Light theme switch + GitHub URL. | *"Apache-2.0 · github.com/MrNeBwa/OpenWIsp"* |
+| `0:26–0:30` | Quick 2-second flash of Obsidian → Paper Light theme switch + GitHub URL. | *"Apache-2.0 · github.com/MrNeBwa/OpenWisp"* |
 
 Embed a short GIF/MP4 link right under the first paragraph of `README.md` once recorded.
 
@@ -38,10 +38,10 @@ Embed a short GIF/MP4 link right under the first paragraph of `README.md` once r
 Many Android developers and privacy users will not clone and compile a C++ NDK project just to try an app. Make trying OpenWisp take 30 seconds:
 
 1. **GitHub Releases (`v3.0.0`) with 3 Signed ARM64 APKs + `SHA256SUMS.txt`:**
-   - `openwisp-3.0.0-arm64-dotprod.apk` *(Recommended — 95% of 2019+ phones)*
-   - `openwisp-3.0.0-arm64-flagship-i8mm.apk` *(Snapdragon 8 Gen 2/3/Elite, Tensor G3/G4, Dimensity 9200+)*
-   - `openwisp-3.0.0-arm64-universal.apk` *(Older ARMv8.0 64-bit devices)*
-   - Add a 3-line *"Which APK should I download?"* table directly in the Release notes.
+   - `openwisp-arm64-dotprod.apk` *(Recommended — 95% of 2019+ phones)*
+   - `openwisp-arm64-flagship-i8mm.apk` *(Snapdragon 8 Gen 2/3/Elite, Tensor G3/G4, Dimensity 9200+)*
+   - `openwisp-arm64-universal.apk` *(Older ARMv8.0 64-bit devices)*
+   - Generate and attach `SHA256SUMS.txt` (`sha256sum openwisp-arm64-*.apk > SHA256SUMS.txt`) alongside the CI-built APKs, plus a 3-line *"Which APK should I download?"* table directly in the Release notes.
 2. **Obtainium (Day 1 — zero approval delay):**
    - Publish a ready-to-import Obtainium JSON link in `README.md` / Release notes so privacy-focused Android users get automatic updates straight from GitHub Releases.
 3. **IzzyOnDroid (Week 1 — fast track to FOSS Android discovery):**
@@ -70,7 +70,7 @@ Do **not** dump links everywhere on the same day. Space posts across 10–14 day
 
 ## 5. GitHub Repository Hygiene & Conversion Tweaks
 
-Before the first public post, configure these in the GitHub repo settings (`MrNeBwa/OpenWIsp`):
+Before the first public post, configure these in the GitHub repo settings (`MrNeBwa/OpenWisp`):
 
 - **Description:** `Offline-first Android voice dictation overlay with 3-tier neural noise cancellation (GTCRN/DPDFNet/VoxLock), Canary/Parakeet/Whisper STT, and local Qwen LLM cleanup.`
 - **Topics (add 10–12 targeted tags):**
