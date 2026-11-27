@@ -16,35 +16,40 @@ enum class CloudSttProvider(
     val shortLabel: String,
     val defaultBaseUrl: String,
     val defaultModel: String,
-    val requiresApiKey: Boolean
+    val requiresApiKey: Boolean,
+    val requiresHttps: Boolean
 ) {
     GROQ_WHISPER(
         label = "Groq Whisper",
         shortLabel = "Groq STT",
         defaultBaseUrl = "https://api.groq.com/openai/v1",
         defaultModel = "whisper-large-v3-turbo",
-        requiresApiKey = true
+        requiresApiKey = true,
+        requiresHttps = true
     ),
     OPENAI_WHISPER(
         label = "OpenAI Whisper",
         shortLabel = "OpenAI STT",
         defaultBaseUrl = "https://api.openai.com/v1",
         defaultModel = "whisper-1",
-        requiresApiKey = true
+        requiresApiKey = true,
+        requiresHttps = true
     ),
     CUSTOM_WHISPER(
         label = "Custom Whisper URL",
         shortLabel = "Cloud STT",
         defaultBaseUrl = "",
         defaultModel = "whisper-1",
-        requiresApiKey = false
+        requiresApiKey = false,
+        requiresHttps = false
     ),
     USE_LOCAL_STT(
         label = "Use Local STT",
         shortLabel = "Local STT",
         defaultBaseUrl = "",
         defaultModel = "",
-        requiresApiKey = false
+        requiresApiKey = false,
+        requiresHttps = false
     )
 }
 
@@ -54,42 +59,48 @@ enum class CloudLlmProvider(
     val shortLabel: String,
     val defaultBaseUrl: String,
     val defaultModel: String,
-    val requiresApiKey: Boolean
+    val requiresApiKey: Boolean,
+    val requiresHttps: Boolean
 ) {
     GROQ_LLM(
         label = "Groq LLM",
         shortLabel = "Groq LLM",
         defaultBaseUrl = "https://api.groq.com/openai/v1",
         defaultModel = "llama-3.1-8b-instant",
-        requiresApiKey = true
+        requiresApiKey = true,
+        requiresHttps = true
     ),
     OPENAI_LLM(
         label = "OpenAI LLM",
         shortLabel = "OpenAI LLM",
         defaultBaseUrl = "https://api.openai.com/v1",
         defaultModel = "gpt-4o-mini",
-        requiresApiKey = true
+        requiresApiKey = true,
+        requiresHttps = true
     ),
     CUSTOM_OPENAI_COMPAT(
         label = "Custom / Ollama / LM Studio",
         shortLabel = "Cloud LLM",
         defaultBaseUrl = "http://192.168.1.100:11434/v1",
         defaultModel = "qwen2.5:3b",
-        requiresApiKey = false
+        requiresApiKey = false,
+        requiresHttps = false
     ),
     USE_LOCAL_LLM(
         label = "Use Local LLM",
         shortLabel = "Local LLM",
         defaultBaseUrl = "",
         defaultModel = "",
-        requiresApiKey = false
+        requiresApiKey = false,
+        requiresHttps = false
     ),
     OFF(
         label = "Rule-based only",
         shortLabel = "Rule-based",
         defaultBaseUrl = "",
         defaultModel = "",
-        requiresApiKey = false
+        requiresApiKey = false,
+        requiresHttps = false
     )
 }
 
@@ -101,60 +112,220 @@ data class CloudConfig(
     val llmProvider: CloudLlmProvider = CloudLlmProvider.USE_LOCAL_LLM,
     val llmBaseUrl: String = "https://api.groq.com/openai/v1",
     val llmModel: String = "llama-3.1-8b-instant",
-    val autoFallbackOffline: Boolean = true
+    val autoFallbackOffline: Boolean = true,
+    val customSttBaseUrl: String = "",
+    val customSttModel: String = "",
+    val customLlmBaseUrl: String = "",
+    val customLlmModel: String = ""
 ) {
     fun effectiveSttBaseUrl(): String = when (sttProvider) {
-        CloudSttProvider.GROQ_WHISPER -> sttBaseUrl.trim()
-            .takeIf { it.isNotEmpty() && it != CloudSttProvider.OPENAI_WHISPER.defaultBaseUrl }
-            ?: sttProvider.defaultBaseUrl
-
-        CloudSttProvider.OPENAI_WHISPER -> sttBaseUrl.trim()
-            .takeIf { it.isNotEmpty() && it != CloudSttProvider.GROQ_WHISPER.defaultBaseUrl }
-            ?: sttProvider.defaultBaseUrl
-
-        CloudSttProvider.CUSTOM_WHISPER -> sttBaseUrl.trim()
+        CloudSttProvider.GROQ_WHISPER -> CloudSttProvider.GROQ_WHISPER.defaultBaseUrl
+        CloudSttProvider.OPENAI_WHISPER -> CloudSttProvider.OPENAI_WHISPER.defaultBaseUrl
+        CloudSttProvider.CUSTOM_WHISPER -> resolvedCustomSttBaseUrl()
         CloudSttProvider.USE_LOCAL_STT -> ""
     }
 
     fun effectiveSttModel(): String = when (sttProvider) {
-        CloudSttProvider.GROQ_WHISPER -> sttModel.trim()
-            .takeIf { it.isNotEmpty() && it != CloudSttProvider.OPENAI_WHISPER.defaultModel }
-            ?: sttProvider.defaultModel
+        CloudSttProvider.GROQ_WHISPER -> {
+            val direct = sttModel.trim()
+            if (isStaleHostedSttModel(direct, CloudSttProvider.OPENAI_WHISPER.defaultModel, customSttModel)) {
+                CloudSttProvider.GROQ_WHISPER.defaultModel
+            } else {
+                direct
+            }
+        }
 
-        CloudSttProvider.OPENAI_WHISPER -> sttModel.trim()
-            .takeIf { it.isNotEmpty() && it != CloudSttProvider.GROQ_WHISPER.defaultModel }
-            ?: sttProvider.defaultModel
+        CloudSttProvider.OPENAI_WHISPER -> {
+            val direct = sttModel.trim()
+            if (isStaleHostedSttModel(direct, CloudSttProvider.GROQ_WHISPER.defaultModel, customSttModel)) {
+                CloudSttProvider.OPENAI_WHISPER.defaultModel
+            } else {
+                direct
+            }
+        }
 
-        CloudSttProvider.CUSTOM_WHISPER -> sttModel.trim().ifEmpty { sttProvider.defaultModel }
+        CloudSttProvider.CUSTOM_WHISPER -> resolvedCustomSttModel()
         CloudSttProvider.USE_LOCAL_STT -> ""
     }
 
     fun effectiveLlmBaseUrl(): String = when (llmProvider) {
-        CloudLlmProvider.GROQ_LLM -> llmBaseUrl.trim()
-            .takeIf { it.isNotEmpty() && it != CloudLlmProvider.OPENAI_LLM.defaultBaseUrl }
-            ?: llmProvider.defaultBaseUrl
-
-        CloudLlmProvider.OPENAI_LLM -> llmBaseUrl.trim()
-            .takeIf { it.isNotEmpty() && it != CloudLlmProvider.GROQ_LLM.defaultBaseUrl }
-            ?: llmProvider.defaultBaseUrl
-
-        CloudLlmProvider.CUSTOM_OPENAI_COMPAT -> llmBaseUrl.trim()
+        CloudLlmProvider.GROQ_LLM -> CloudLlmProvider.GROQ_LLM.defaultBaseUrl
+        CloudLlmProvider.OPENAI_LLM -> CloudLlmProvider.OPENAI_LLM.defaultBaseUrl
+        CloudLlmProvider.CUSTOM_OPENAI_COMPAT -> resolvedCustomLlmBaseUrl()
         CloudLlmProvider.USE_LOCAL_LLM,
         CloudLlmProvider.OFF -> ""
     }
 
     fun effectiveLlmModel(): String = when (llmProvider) {
-        CloudLlmProvider.GROQ_LLM -> llmModel.trim()
-            .takeIf { it.isNotEmpty() && it != CloudLlmProvider.OPENAI_LLM.defaultModel }
-            ?: llmProvider.defaultModel
+        CloudLlmProvider.GROQ_LLM -> {
+            val direct = llmModel.trim()
+            if (isStaleHostedLlmModel(direct, CloudLlmProvider.OPENAI_LLM.defaultModel, customLlmModel)) {
+                CloudLlmProvider.GROQ_LLM.defaultModel
+            } else {
+                direct
+            }
+        }
 
-        CloudLlmProvider.OPENAI_LLM -> llmModel.trim()
-            .takeIf { it.isNotEmpty() && it != CloudLlmProvider.GROQ_LLM.defaultModel }
-            ?: llmProvider.defaultModel
+        CloudLlmProvider.OPENAI_LLM -> {
+            val direct = llmModel.trim()
+            if (isStaleHostedLlmModel(direct, CloudLlmProvider.GROQ_LLM.defaultModel, customLlmModel)) {
+                CloudLlmProvider.OPENAI_LLM.defaultModel
+            } else {
+                direct
+            }
+        }
 
-        CloudLlmProvider.CUSTOM_OPENAI_COMPAT -> llmModel.trim()
+        CloudLlmProvider.CUSTOM_OPENAI_COMPAT -> resolvedCustomLlmModel()
         CloudLlmProvider.USE_LOCAL_LLM,
         CloudLlmProvider.OFF -> ""
+    }
+
+    fun withSttProvider(next: CloudSttProvider): CloudConfig {
+        val savedCustomUrl = if (sttProvider == CloudSttProvider.CUSTOM_WHISPER) {
+            resolvedCustomSttBaseUrl()
+        } else {
+            customSttBaseUrl.trim()
+        }
+        val savedCustomModel = if (sttProvider == CloudSttProvider.CUSTOM_WHISPER) {
+            resolvedCustomSttModel()
+        } else {
+            customSttModel.trim()
+        }
+        val nextUrl = if (next == CloudSttProvider.CUSTOM_WHISPER) savedCustomUrl else next.defaultBaseUrl
+        val nextModel = if (next == CloudSttProvider.CUSTOM_WHISPER) {
+            savedCustomModel.ifEmpty { next.defaultModel }
+        } else {
+            next.defaultModel
+        }
+        return copy(
+            sttProvider = next,
+            sttBaseUrl = nextUrl,
+            sttModel = nextModel,
+            customSttBaseUrl = savedCustomUrl,
+            customSttModel = savedCustomModel
+        )
+    }
+
+    fun withLlmProvider(next: CloudLlmProvider): CloudConfig {
+        val savedCustomUrl = if (llmProvider == CloudLlmProvider.CUSTOM_OPENAI_COMPAT) {
+            resolvedCustomLlmBaseUrl()
+        } else {
+            customLlmBaseUrl.trim()
+        }
+        val savedCustomModel = if (llmProvider == CloudLlmProvider.CUSTOM_OPENAI_COMPAT) {
+            resolvedCustomLlmModel()
+        } else {
+            customLlmModel.trim()
+        }
+        val nextUrl = if (next == CloudLlmProvider.CUSTOM_OPENAI_COMPAT) {
+            savedCustomUrl.ifEmpty { next.defaultBaseUrl }
+        } else {
+            next.defaultBaseUrl
+        }
+        val nextModel = if (next == CloudLlmProvider.CUSTOM_OPENAI_COMPAT) {
+            savedCustomModel.ifEmpty { next.defaultModel }
+        } else {
+            next.defaultModel
+        }
+        return copy(
+            llmProvider = next,
+            llmBaseUrl = nextUrl,
+            llmModel = nextModel,
+            customLlmBaseUrl = savedCustomUrl,
+            customLlmModel = savedCustomModel
+        )
+    }
+
+    fun withCustomStt(baseUrl: String, model: String = resolvedCustomSttModel()): CloudConfig {
+        val cleanUrl = baseUrl.trim()
+        val cleanModel = model.trim()
+        return copy(
+            sttProvider = CloudSttProvider.CUSTOM_WHISPER,
+            sttBaseUrl = cleanUrl,
+            sttModel = cleanModel,
+            customSttBaseUrl = cleanUrl,
+            customSttModel = cleanModel
+        )
+    }
+
+    fun withCustomLlm(baseUrl: String, model: String = resolvedCustomLlmModel()): CloudConfig {
+        val cleanUrl = baseUrl.trim()
+        val cleanModel = model.trim()
+        return copy(
+            llmProvider = CloudLlmProvider.CUSTOM_OPENAI_COMPAT,
+            llmBaseUrl = cleanUrl,
+            llmModel = cleanModel,
+            customLlmBaseUrl = cleanUrl,
+            customLlmModel = cleanModel
+        )
+    }
+
+    private fun resolvedCustomSttBaseUrl(): String {
+        val direct = sttBaseUrl.trim()
+        if (direct.isEmpty()) return ""
+        return if (isHostedDefaultBaseUrl(direct)) {
+            customSttBaseUrl.trim()
+        } else {
+            direct
+        }
+    }
+
+    private fun resolvedCustomSttModel(): String {
+        val direct = sttModel.trim()
+        if (direct.isEmpty()) return customSttModel.trim().ifEmpty { CloudSttProvider.CUSTOM_WHISPER.defaultModel }
+        return if (direct == CloudSttProvider.GROQ_WHISPER.defaultModel) {
+            customSttModel.trim().ifEmpty { CloudSttProvider.CUSTOM_WHISPER.defaultModel }
+        } else {
+            direct
+        }
+    }
+
+    private fun resolvedCustomLlmBaseUrl(): String {
+        val direct = llmBaseUrl.trim()
+        if (direct.isEmpty()) return ""
+        return if (isHostedDefaultBaseUrl(direct)) {
+            customLlmBaseUrl.trim().ifEmpty { CloudLlmProvider.CUSTOM_OPENAI_COMPAT.defaultBaseUrl }
+        } else {
+            direct
+        }
+    }
+
+    private fun resolvedCustomLlmModel(): String {
+        val direct = llmModel.trim()
+        if (direct.isEmpty()) return ""
+        return if (direct == CloudLlmProvider.GROQ_LLM.defaultModel ||
+            direct == CloudLlmProvider.OPENAI_LLM.defaultModel
+        ) {
+            customLlmModel.trim().ifEmpty { CloudLlmProvider.CUSTOM_OPENAI_COMPAT.defaultModel }
+        } else {
+            direct
+        }
+    }
+
+    private fun isHostedDefaultBaseUrl(url: String): Boolean {
+        val clean = url.trim().trimEnd('/')
+        return clean.equals(CloudSttProvider.GROQ_WHISPER.defaultBaseUrl, ignoreCase = true) ||
+            clean.equals(CloudSttProvider.OPENAI_WHISPER.defaultBaseUrl, ignoreCase = true) ||
+            clean.equals(CloudLlmProvider.GROQ_LLM.defaultBaseUrl, ignoreCase = true) ||
+            clean.equals(CloudLlmProvider.OPENAI_LLM.defaultBaseUrl, ignoreCase = true)
+    }
+
+    private fun isStaleHostedSttModel(model: String, otherHostedDefault: String, savedCustom: String): Boolean {
+        if (model.isEmpty()) return true
+        if (!isHostedDefaultBaseUrl(sttBaseUrl)) return true
+        if (model.contains(':')) return true
+        if (model == otherHostedDefault) return true
+        val saved = savedCustom.trim()
+        return saved.isNotEmpty() && model == saved
+    }
+
+    private fun isStaleHostedLlmModel(model: String, otherHostedDefault: String, savedCustom: String): Boolean {
+        if (model.isEmpty()) return true
+        if (!isHostedDefaultBaseUrl(llmBaseUrl)) return true
+        if (model.contains(':')) return true
+        if (model == otherHostedDefault || model == CloudLlmProvider.CUSTOM_OPENAI_COMPAT.defaultModel) return true
+        val saved = savedCustom.trim()
+        return saved.isNotEmpty() && model == saved
     }
 }
 
@@ -381,6 +552,9 @@ object DictationRouter {
                 if (baseUrl.isBlank()) {
                     return ExecutionPlan.Error("Cloud STT base URL is required")
                 }
+                if (cfg.sttProvider.requiresHttps && !baseUrl.startsWith("https://", ignoreCase = true)) {
+                    return ExecutionPlan.Error("HTTPS is required for ${cfg.sttProvider.label}")
+                }
                 if (model.isBlank()) {
                     return ExecutionPlan.Error("Cloud STT model name is required")
                 }
@@ -431,6 +605,9 @@ object DictationRouter {
                 val model = cfg.effectiveLlmModel()
                 if (baseUrl.isBlank()) {
                     return LlmResolution.Error("Cloud LLM base URL is required")
+                }
+                if (cfg.llmProvider.requiresHttps && !baseUrl.startsWith("https://", ignoreCase = true)) {
+                    return LlmResolution.Error("HTTPS is required for ${cfg.llmProvider.label}")
                 }
                 if (model.isBlank()) {
                     return LlmResolution.Error("Cloud LLM model name is required")

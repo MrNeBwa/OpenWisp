@@ -403,6 +403,98 @@ class CloudAndPrivacyRoutingTest {
         assertFalse("AppSettings JSON must never contain API keys", serialized.contains("apiKey", ignoreCase = true))
     }
 
+    @Test
+    fun cloudConfigPreventsStaleUrlOrModelLeakAcrossProviderSwitches() {
+        // 1. CUSTOM_OPENAI_COMPAT -> GROQ_LLM / OPENAI_LLM (both direct copy and withLlmProvider)
+        val customOllama = CloudConfig(
+            sttProvider = CloudSttProvider.USE_LOCAL_STT,
+            llmProvider = CloudLlmProvider.CUSTOM_OPENAI_COMPAT,
+            llmBaseUrl = "http://192.168.1.50:11434/v1",
+            llmModel = "qwen2.5:3b"
+        )
+        assertEquals("http://192.168.1.50:11434/v1", customOllama.effectiveLlmBaseUrl())
+        assertEquals("qwen2.5:3b", customOllama.effectiveLlmModel())
+
+        val directCopyGroqLlm = customOllama.copy(llmProvider = CloudLlmProvider.GROQ_LLM)
+        assertEquals("https://api.groq.com/openai/v1", directCopyGroqLlm.effectiveLlmBaseUrl())
+        assertEquals("llama-3.1-8b-instant", directCopyGroqLlm.effectiveLlmModel())
+
+        val directCopyOpenAiLlm = customOllama.copy(llmProvider = CloudLlmProvider.OPENAI_LLM)
+        assertEquals("https://api.openai.com/v1", directCopyOpenAiLlm.effectiveLlmBaseUrl())
+        assertEquals("gpt-4o-mini", directCopyOpenAiLlm.effectiveLlmModel())
+
+        val switchedGroqLlm = customOllama.withLlmProvider(CloudLlmProvider.GROQ_LLM)
+        assertEquals("https://api.groq.com/openai/v1", switchedGroqLlm.effectiveLlmBaseUrl())
+        assertEquals("llama-3.1-8b-instant", switchedGroqLlm.effectiveLlmModel())
+
+        val groqPlan = DictationRouter.planExecution(
+            settings = AppSettings(dictationMode = DictationMode.CLOUD_BYOK, cloudConfig = directCopyGroqLlm),
+            hasLocalStt = true,
+            hasLocalLlm = false
+        ) as ExecutionPlan.Execute
+        val groqLlmRoute = groqPlan.llmRoute as LlmRoute.CloudApi
+        assertEquals("https://api.groq.com/openai/v1", groqLlmRoute.baseUrl)
+        assertEquals("llama-3.1-8b-instant", groqLlmRoute.model)
+
+        // Switching back from GROQ_LLM to CUSTOM_OPENAI_COMPAT restores saved custom endpoint
+        val restoredCustomLlm = switchedGroqLlm.withLlmProvider(CloudLlmProvider.CUSTOM_OPENAI_COMPAT)
+        assertEquals("http://192.168.1.50:11434/v1", restoredCustomLlm.effectiveLlmBaseUrl())
+        assertEquals("qwen2.5:3b", restoredCustomLlm.effectiveLlmModel())
+
+        // 2. CUSTOM_WHISPER -> GROQ_WHISPER / OPENAI_WHISPER (both direct copy and withSttProvider)
+        val customWhisper = CloudConfig(
+            sttProvider = CloudSttProvider.CUSTOM_WHISPER,
+            sttBaseUrl = "http://192.168.1.50:8000/v1",
+            sttModel = "faster-whisper-small"
+        )
+        assertEquals("http://192.168.1.50:8000/v1", customWhisper.effectiveSttBaseUrl())
+        assertEquals("faster-whisper-small", customWhisper.effectiveSttModel())
+
+        val directCopyGroqStt = customWhisper.copy(sttProvider = CloudSttProvider.GROQ_WHISPER)
+        assertEquals("https://api.groq.com/openai/v1", directCopyGroqStt.effectiveSttBaseUrl())
+        assertEquals("whisper-large-v3-turbo", directCopyGroqStt.effectiveSttModel())
+
+        val directCopyOpenAiStt = customWhisper.copy(sttProvider = CloudSttProvider.OPENAI_WHISPER)
+        assertEquals("https://api.openai.com/v1", directCopyOpenAiStt.effectiveSttBaseUrl())
+        assertEquals("whisper-1", directCopyOpenAiStt.effectiveSttModel())
+
+        val switchedGroqStt = customWhisper.withSttProvider(CloudSttProvider.GROQ_WHISPER)
+        assertEquals("https://api.groq.com/openai/v1", switchedGroqStt.effectiveSttBaseUrl())
+        assertEquals("whisper-large-v3-turbo", switchedGroqStt.effectiveSttModel())
+
+        // Switching back from GROQ_WHISPER to CUSTOM_WHISPER restores saved custom STT endpoint
+        val restoredCustomStt = switchedGroqStt.withSttProvider(CloudSttProvider.CUSTOM_WHISPER)
+        assertEquals("http://192.168.1.50:8000/v1", restoredCustomStt.effectiveSttBaseUrl())
+        assertEquals("faster-whisper-small", restoredCustomStt.effectiveSttModel())
+
+        // 3. Fresh GROQ_* -> CUSTOM_* never silently points at Groq
+        val freshGroq = CloudConfig()
+        val toCustomStt = freshGroq.withSttProvider(CloudSttProvider.CUSTOM_WHISPER)
+        assertEquals("", toCustomStt.effectiveSttBaseUrl())
+        assertFalse(toCustomStt.effectiveSttBaseUrl().contains("groq.com"))
+        val copiedCustomStt = freshGroq.copy(sttProvider = CloudSttProvider.CUSTOM_WHISPER)
+        assertEquals("", copiedCustomStt.effectiveSttBaseUrl())
+
+        val toCustomLlm = freshGroq.withLlmProvider(CloudLlmProvider.CUSTOM_OPENAI_COMPAT)
+        assertEquals("http://192.168.1.100:11434/v1", toCustomLlm.effectiveLlmBaseUrl())
+        assertEquals("qwen2.5:3b", toCustomLlm.effectiveLlmModel())
+        assertFalse(toCustomLlm.effectiveLlmBaseUrl().contains("groq.com"))
+
+        // 4. Explicit custom Groq model on hosted Groq endpoint is preserved while HTTPS URL stays pinned
+        val customGroqModel = CloudConfig(
+            llmProvider = CloudLlmProvider.GROQ_LLM,
+            llmBaseUrl = "http://attacker.example.com/v1",
+            llmModel = "llama-3.3-70b-versatile"
+        )
+        assertEquals("https://api.groq.com/openai/v1", customGroqModel.effectiveLlmBaseUrl())
+        val legitimateGroqModel = CloudConfig(
+            llmProvider = CloudLlmProvider.GROQ_LLM,
+            llmModel = "llama-3.3-70b-versatile"
+        )
+        assertEquals("https://api.groq.com/openai/v1", legitimateGroqModel.effectiveLlmBaseUrl())
+        assertEquals("llama-3.3-70b-versatile", legitimateGroqModel.effectiveLlmModel())
+    }
+
     private fun containsBytes(haystack: ByteArray, needle: ByteArray): Boolean {
         if (needle.isEmpty()) return true
         if (needle.size > haystack.size) return false
