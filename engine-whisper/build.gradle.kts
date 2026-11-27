@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val wispArmArch = providers.gradleProperty("wispArmArch").orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: "armv8.2-a+fp16+dotprod"
+
 android {
     namespace = "com.wispflow.whisper"
     compileSdk = 35
@@ -30,7 +35,7 @@ android {
                     "-DGGML_LLAMAFILE=ON",
                     "-DGGML_VULKAN=OFF",
                     "-DGGML_CPU_KLEIDIAI=OFF",
-                    "-DGGML_CPU_ARM_ARCH=armv8.2-a+fp16+dotprod+i8mm"
+                    "-DGGML_CPU_ARM_ARCH=$wispArmArch"
                 )
             }
         }

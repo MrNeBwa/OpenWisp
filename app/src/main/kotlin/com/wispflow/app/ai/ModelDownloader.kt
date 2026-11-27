@@ -18,8 +18,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
@@ -38,6 +43,115 @@ data class DownloadTaskState(
 }
 
 class ModelDownloader(private val context: Context) {
+    companion object {
+        private const val BUFFER_BYTES = 64 * 1024
+
+        fun extractTarBz2Safely(archive: File, destDir: File) {
+            if (!archive.exists()) {
+                throw IllegalArgumentException("Archive does not exist: ${archive.absolutePath}")
+            }
+            if (!destDir.exists() && !destDir.mkdirs()) {
+                throw IOException("Failed to create destination directory: ${destDir.absolutePath}")
+            }
+
+            val stagingDir = File(destDir, ".staging_${System.nanoTime()}")
+            if (!stagingDir.mkdirs()) {
+                throw IOException("Failed to create staging directory: ${stagingDir.absolutePath}")
+            }
+
+            try {
+                val stagingCanonical = stagingDir.canonicalPath
+                var extractedFileCount = 0
+                val buffer = ByteArray(BUFFER_BYTES)
+
+                FileInputStream(archive).use { fis ->
+                    BufferedInputStream(fis).use { bis ->
+                        BZip2CompressorInputStream(bis).use { bzIn ->
+                            TarArchiveInputStream(bzIn).use { tarIn ->
+                                while (true) {
+                                    val entry = tarIn.nextEntry ?: break
+                                    if (!tarIn.canReadEntryData(entry)) continue
+
+                                    if (entry.isSymbolicLink || entry.isLink) {
+                                        throw SecurityException("Unsafe link entry in archive: ${entry.name}")
+                                    }
+
+                                    val normalized = entry.name.replace('\\', '/')
+                                    if (normalized.startsWith("/") || Regex("^[A-Za-z]:").containsMatchIn(normalized)) {
+                                        throw SecurityException("Absolute path entry rejected: ${entry.name}")
+                                    }
+
+                                    var segments = normalized.split('/').filter { it.isNotEmpty() }
+                                    while (segments.firstOrNull() == ".") {
+                                        segments = segments.drop(1)
+                                    }
+                                    if (segments.any { it == ".." }) {
+                                        throw SecurityException("Path traversal entry rejected: ${entry.name}")
+                                    }
+                                    if (segments.isEmpty()) continue
+
+                                    val relPath = segments.joinToString(File.separator)
+                                    val outFile = File(stagingDir, relPath)
+                                    val outCanonical = outFile.canonicalPath
+                                    if (outCanonical != stagingCanonical &&
+                                        !outCanonical.startsWith(stagingCanonical + File.separator)
+                                    ) {
+                                        throw SecurityException("Path traversal outside destination rejected: ${entry.name}")
+                                    }
+
+                                    if (entry.isDirectory) {
+                                        if (!outFile.exists() && !outFile.mkdirs()) {
+                                            throw IOException("Failed to create directory: ${outFile.absolutePath}")
+                                        }
+                                    } else {
+                                        outFile.parentFile?.let { parent ->
+                                            if (!parent.exists() && !parent.mkdirs()) {
+                                                throw IOException("Failed to create parent directory: ${parent.absolutePath}")
+                                            }
+                                        }
+                                        FileOutputStream(outFile).use { fos ->
+                                            while (true) {
+                                                val read = tarIn.read(buffer)
+                                                if (read == -1) break
+                                                fos.write(buffer, 0, read)
+                                            }
+                                            fos.flush()
+                                        }
+                                        extractedFileCount++
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (extractedFileCount == 0) {
+                    throw IOException("Archive contained no extractable files: ${archive.name}")
+                }
+
+                val topChildren = stagingDir.listFiles()?.toList().orEmpty()
+                val sourceRoot = if (topChildren.size == 1 && topChildren[0].isDirectory) {
+                    topChildren[0]
+                } else {
+                    stagingDir
+                }
+
+                for (child in sourceRoot.listFiles().orEmpty()) {
+                    val target = File(destDir, child.name)
+                    if (target.exists()) {
+                        target.deleteRecursively()
+                    }
+                    if (!child.renameTo(target)) {
+                        child.copyRecursively(target, overwrite = true)
+                        child.deleteRecursively()
+                    }
+                }
+            } finally {
+                stagingDir.deleteRecursively()
+            }
+        }
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
 
@@ -49,6 +163,12 @@ class ModelDownloader(private val context: Context) {
 
         val job = scope.launch {
             val totalSpecBytes = spec.expectedBytes
+            if (ModelCatalog.isDownloaded(context, spec)) {
+                _downloads.update { it - spec.id }
+                onCompleted?.invoke()
+                return@launch
+            }
+
             _downloads.update {
                 it + (spec.id to DownloadTaskState(
                     modelId = spec.id,
@@ -61,23 +181,30 @@ class ModelDownloader(private val context: Context) {
 
             try {
                 var completedBefore = 0L
+                val destDir = ModelCatalog.dirFor(context, spec)
                 for (part in spec.files) {
                     val targetFile = ModelCatalog.fileFor(context, spec, part)
                     val minSize = if (part.expectedBytes < 4096L) 16L else (part.expectedBytes * 0.95).toLong()
-                    if (targetFile.exists() && targetFile.length() >= minSize) {
-                        completedBefore += targetFile.length()
-                        continue
+                    if (!(targetFile.exists() && targetFile.length() >= minSize)) {
+                        val partFile = File(targetFile.parentFile, "${part.relativeName}.part")
+                        downloadPartWithResume(
+                            specId = spec.id,
+                            part = part,
+                            partFile = partFile,
+                            targetFile = targetFile,
+                            baseCompletedBytes = completedBefore,
+                            totalSpecBytes = totalSpecBytes
+                        )
                     }
-                    val partFile = File(targetFile.parentFile, "${part.relativeName}.part")
-                    downloadPartWithResume(
-                        specId = spec.id,
-                        part = part,
-                        partFile = partFile,
-                        targetFile = targetFile,
-                        baseCompletedBytes = completedBefore,
-                        totalSpecBytes = totalSpecBytes
-                    )
                     completedBefore += targetFile.length()
+
+                    if (spec.isTarBz2Archive && part.relativeName.endsWith(".tar.bz2", ignoreCase = true)) {
+                        try {
+                            extractTarBz2Safely(targetFile, destDir)
+                        } finally {
+                            targetFile.delete()
+                        }
+                    }
                 }
                 _downloads.update { it - spec.id }
                 onCompleted?.invoke()
@@ -90,7 +217,7 @@ class ModelDownloader(private val context: Context) {
                         downloadedBytes = existingBytesForSpec(spec),
                         totalBytes = totalSpecBytes,
                         isDownloading = false,
-                        error = e.message ?: "Ошибка загрузки"
+                        error = e.message ?: "Download failed"
                     ))
                 }
             } finally {
@@ -107,17 +234,19 @@ class ModelDownloader(private val context: Context) {
 
     fun deleteModel(spec: LocalModelSpec) {
         cancelDownload(spec.id)
+        val dir = ModelCatalog.dirFor(context, spec)
         for (part in spec.files) {
             val target = ModelCatalog.fileFor(context, spec, part)
             val partFile = File(target.parentFile, "${part.relativeName}.part")
             if (target.exists()) target.delete()
             if (partFile.exists()) partFile.delete()
         }
-        if (spec.subDir != null) {
-            val dir = File(ModelCatalog.modelsDir(context), spec.subDir)
-            if (dir.exists() && dir.listFiles().isNullOrEmpty()) {
-                dir.delete()
-            }
+        for (extracted in spec.requiredExtractedFiles) {
+            val f = File(dir, extracted)
+            if (f.exists()) f.deleteRecursively()
+        }
+        if (spec.subDir != null && dir.exists() && dir.listFiles().isNullOrEmpty()) {
+            dir.delete()
         }
     }
 
@@ -135,7 +264,7 @@ class ModelDownloader(private val context: Context) {
                 }
                 output.flush()
             }
-        } ?: throw IllegalStateException("Не удалось открыть выбранный файл")
+        } ?: throw IllegalStateException("Unable to open selected file")
         outFile
     }
 
@@ -184,7 +313,7 @@ class ModelDownloader(private val context: Context) {
             val code = conn.responseCode
             val isResumed = (code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L)
             if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
-                throw IllegalStateException("HTTP $code при загрузке ${part.relativeName}")
+                throw IllegalStateException("HTTP $code downloading ${part.relativeName}")
             }
 
             if (!isResumed) {
@@ -199,7 +328,7 @@ class ModelDownloader(private val context: Context) {
             conn.inputStream.use { input ->
                 RandomAccessFile(partFile, "rw").use { raf ->
                     raf.seek(existingBytes)
-                    val buffer = ByteArray(64 * 1024)
+                    val buffer = ByteArray(BUFFER_BYTES)
                     while (isActive) {
                         val read = input.read(buffer)
                         if (read == -1) break
@@ -248,7 +377,7 @@ class ModelDownloader(private val context: Context) {
                 instanceFollowRedirects = false
                 connectTimeout = 20_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", "WispFlow-Android/2.1")
+                setRequestProperty("User-Agent", "OpenWisp-Android/3.0")
                 if (rangeStart > 0L) {
                     setRequestProperty("Range", "bytes=$rangeStart-")
                 }
@@ -258,13 +387,13 @@ class ModelDownloader(private val context: Context) {
                 val loc = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (loc.isNullOrBlank()) {
-                    throw IllegalStateException("Пустой редирект ($code)")
+                    throw IllegalStateException("Empty redirect ($code)")
                 }
                 currentUrl = URL(URL(currentUrl), loc).toString()
             } else {
                 return conn
             }
         }
-        throw IllegalStateException("Слишком много редиректов при скачивании")
+        throw IllegalStateException("Too many redirects while downloading")
     }
 }

@@ -126,7 +126,7 @@ class WispPipeline(
             // If an identical warmup is already running, let it complete rather than aborting it.
             if (warmupJob?.isActive != true) {
                 warmupJob = scope.launch(Dispatchers.IO) {
-                    ensureSttLoaded(sttModel, settings.cpuThreads)
+                    ensureSttLoaded(sttModel, settings.cpuThreads, settings.language)
                     if (settings.useLlmCleanup && settings.keepModelsInRam) {
                         ensureLlmLoadedAndWarmupKv(settings, settings.activeProfile())
                     }
@@ -191,7 +191,7 @@ class WispPipeline(
                 }
 
                 _state.value = PipelineState.Transcribing("Загрузка модели...")
-                val loaded = ensureSttLoaded(sttModel, settings.cpuThreads)
+                val loaded = ensureSttLoaded(sttModel, settings.cpuThreads, settings.language)
                 if (!loaded) {
                     _state.value = PipelineState.Error("Не удалось загрузить модель распознавания")
                     return@launch
@@ -246,11 +246,15 @@ class WispPipeline(
         }
     }
 
-    private suspend fun ensureSttLoaded(model: ResolvedSttModel, threads: Int): Boolean {
+    private suspend fun ensureSttLoaded(
+        model: ResolvedSttModel,
+        threads: Int,
+        language: String = "en"
+    ): Boolean {
         return when (model) {
             is ResolvedSttModel.SherpaDir -> {
                 if (WhisperEngine.isLoaded()) WhisperEngine.release()
-                val ok = SherpaSttEngine.loadModel(model.id, model.engineKind, model.dir, threads)
+                val ok = SherpaSttEngine.loadModel(model.id, model.engineKind, model.dir, threads, language)
                 if (ok) {
                     _sttLoadedName.value = model.displayName
                     _sttBackend.value = "ONNX"
@@ -487,7 +491,7 @@ class WispPipeline(
             val settings = settingsRepo.current
             ModelCatalog.resolveSttModel(context, settings)?.let { stt ->
                 onStatus("Загрузка распознавания...")
-                ensureSttLoaded(stt, settings.cpuThreads)
+                ensureSttLoaded(stt, settings.cpuThreads, settings.language)
             }
             if (settings.useLlmCleanup) {
                 onStatus("Загрузка и прогрев редактора...")

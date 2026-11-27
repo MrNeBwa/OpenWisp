@@ -236,12 +236,14 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
             when (spec.kind) {
                 ModelKind.STT -> s.copy(selectedSttModelId = spec.id, customSttPath = null)
                 ModelKind.LLM -> s.copy(selectedLlmModelId = spec.id, customLlmPath = null)
+                ModelKind.DENOISER -> s
             }
         }
         _modelsRefreshTick.value++
     }
 
     fun importCustomModel(uri: Uri, kind: ModelKind) {
+        if (kind == ModelKind.DENOISER) return
         viewModelScope.launch {
             try {
                 notify("Копирование файла модели...")
@@ -251,6 +253,7 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
                     when (kind) {
                         ModelKind.STT -> s.copy(customSttPath = file.absolutePath)
                         ModelKind.LLM -> s.copy(customLlmPath = file.absolutePath)
+                        ModelKind.DENOISER -> s
                     }
                 }
                 _modelsRefreshTick.value++
