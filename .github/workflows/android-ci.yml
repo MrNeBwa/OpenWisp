@@ -105,12 +105,23 @@ jobs:
           chmod +x gradlew scripts/setup-deps.sh
           ./scripts/setup-deps.sh
 
-      - name: Decode release keystore (if configured)
+      - name: Configure release signing
         env:
           OPENWISP_KEYSTORE_BASE64: ${{ secrets.OPENWISP_KEYSTORE_BASE64 }}
+          OPENWISP_STORE_PASSWORD: ${{ secrets.OPENWISP_STORE_PASSWORD }}
+          OPENWISP_KEY_ALIAS: ${{ secrets.OPENWISP_KEY_ALIAS }}
+          OPENWISP_KEY_PASSWORD: ${{ secrets.OPENWISP_KEY_PASSWORD }}
         run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            for var_name in OPENWISP_KEYSTORE_BASE64 OPENWISP_STORE_PASSWORD OPENWISP_KEY_ALIAS OPENWISP_KEY_PASSWORD; do
+              if [[ -z "${!var_name:-}" ]]; then
+                echo "Error: Release tag build requires secret ${var_name} to be set." >&2
+                exit 1
+              fi
+            done
+          fi
           if [[ -n "${OPENWISP_KEYSTORE_BASE64:-}" ]]; then
-            echo "$OPENWISP_KEYSTORE_BASE64" | base64 --decode > openwisp-release.jks
+            printf '%s' "$OPENWISP_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > openwisp-release.jks
             echo "OPENWISP_STORE_FILE=${GITHUB_WORKSPACE}/openwisp-release.jks" >> "$GITHUB_ENV"
           fi
 

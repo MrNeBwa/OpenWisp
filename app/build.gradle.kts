@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -26,16 +27,45 @@ fun signingProp(propKey: String, vararg envKeys: String): String? {
 
 val releaseStorePath = signingProp("storeFile", "OPENWISP_STORE_FILE")
 val releaseStoreFile = releaseStorePath?.let { path ->
-    val candidate = file(path)
-    if (candidate.isAbsolute) candidate else rootProject.file(path)
-}?.takeIf { it.exists() }
+    if (File(path).isAbsolute) {
+        File(path)
+    } else {
+        rootProject.file(path).takeIf { it.exists() }
+            ?: file(path).takeIf { it.exists() }
+            ?: rootProject.file(path)
+    }
+}
 val releaseStorePassword = signingProp("storePassword", "OPENWISP_STORE_PASSWORD")
 val releaseKeyAlias = signingProp("keyAlias", "OPENWISP_KEY_ALIAS", "OPENWISP_STORE_KEY_ALIAS")
 val releaseKeyPassword = signingProp("keyPassword", "OPENWISP_KEY_PASSWORD", "OPENWISP_STORE_KEY_PASSWORD")
-val hasReleaseSigning = releaseStoreFile != null &&
-    releaseStorePassword != null &&
-    releaseKeyAlias != null &&
+
+val anyReleaseSigningConfigured = keystorePropsFile.exists() ||
+    releaseStorePath != null ||
+    releaseStorePassword != null ||
+    releaseKeyAlias != null ||
     releaseKeyPassword != null
+
+if (anyReleaseSigningConfigured) {
+    val missingFields = buildList {
+        if (releaseStorePath == null) add("storeFile / OPENWISP_STORE_FILE")
+        if (releaseStorePassword == null) add("storePassword / OPENWISP_STORE_PASSWORD")
+        if (releaseKeyAlias == null) add("keyAlias / OPENWISP_KEY_ALIAS")
+        if (releaseKeyPassword == null) add("keyPassword / OPENWISP_KEY_PASSWORD")
+    }
+    if (missingFields.isNotEmpty()) {
+        throw GradleException(
+            "Incomplete release signing configuration. Missing: ${missingFields.joinToString(", ")}. " +
+                "Provide all signing fields or remove keystore.properties / OPENWISP_* env vars for debug fallback."
+        )
+    }
+    if (releaseStoreFile == null || !releaseStoreFile.exists()) {
+        throw GradleException(
+            "Configured release keystore file does not exist: ${releaseStoreFile?.path ?: releaseStorePath}"
+        )
+    }
+}
+
+val hasReleaseSigning = anyReleaseSigningConfigured
 
 android {
     namespace = "com.wispflow.app"
