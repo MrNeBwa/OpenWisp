@@ -802,29 +802,24 @@ private fun CompactModelRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = spec.name,
-                        fontSize = 14.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        color = palette.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                Text(
+                    text = spec.name,
+                    fontSize = 14.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = palette.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (recommendedForDevice) {
+                    Spacer(Modifier.height(4.dp))
+                    MinimalBadge(
+                        text = stringResource(R.string.models_best_for_device),
+                        containerColor = palette.accentMuted,
+                        contentColor = palette.accent,
+                        borderColor = palette.accent.copy(alpha = 0.25f)
                     )
-                    if (recommendedForDevice) {
-                        MinimalBadge(
-                            text = stringResource(R.string.models_best_for_device),
-                            containerColor = palette.accentMuted,
-                            contentColor = palette.accent,
-                            borderColor = palette.accent.copy(alpha = 0.25f)
-                        )
-                    }
                 }
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 val localizedBadge = localizedModelBadgeRes(spec.id)?.let { stringResource(it) } ?: spec.badge
                 val localizedDesc = localizedModelDescRes(spec.id)?.let { stringResource(it) } ?: spec.description
                 Text(

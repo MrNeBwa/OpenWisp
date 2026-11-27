@@ -94,9 +94,9 @@
     <string name="theme_sage">Salbei</string>
     <string name="theme_sage_desc">Ruhiges botanisches Dunkelgrün</string>
     <string name="theme_amber">Amber</string>
-    <string name="theme_amber_desc">Mattes Anthrazit &amp; Signalorange</string>
+    <string name="theme_amber_desc">Graphit &amp; Signalorange</string>
     <string name="theme_dynamic">Dynamisch</string>
-    <string name="theme_dynamic_desc">Material-You-Hintergrundfarben</string>
+    <string name="theme_dynamic_desc">Material-You-Farben</string>
 
     <!-- Overlay Settings & Floating Card -->
     <string name="section_overlay">Schwebende Taste</string>
@@ -116,11 +116,11 @@
     <string name="noise_shield_label">Neuronaler Rauschfilter</string>
     <string name="noise_shield_off">Aus</string>
     <string name="noise_shield_off_desc">Rohes Mikrofonsignal nur mit leichtem Hochpassfilter</string>
-    <string name="noise_shield_balanced">Ausgewogen</string>
+    <string name="noise_shield_balanced">Balance</string>
     <string name="noise_shield_balanced_desc">GTCRN-Entrauschung — klare Sprache bei minimaler Latenz</string>
     <string name="noise_shield_subway">U-Bahn</string>
     <string name="noise_shield_subway_desc">DPDFNet-2 starke Unterdrückung für Bahn, Wind und Verkehr</string>
-    <string name="noise_shield_crowd">Stimmen-Fokus</string>
+    <string name="noise_shield_crowd">Fokus</string>
     <string name="noise_shield_crowd_desc">Isoliert dein Stimmprofil und dämpft fremde Stimmen im Hintergrund</string>
     <string name="voice_boost_label">Stimmverstärkung</string>
     <string name="voice_boost_off">Aus</string>
