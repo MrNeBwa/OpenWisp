@@ -1,5 +1,7 @@
 package com.wispflow.app.ai
 
+import androidx.annotation.StringRes
+import com.wispflow.app.R
 import com.wispflow.app.data.AppSettings
 import com.wispflow.app.data.CleanupStrength
 import com.wispflow.app.data.DEFAULT_CASUAL_PROFILE_ID
@@ -16,7 +18,8 @@ data class BuiltPrompt(
 
 data class SystemInstructionPreset(
     val label: String,
-    val instruction: String
+    val instruction: String,
+    @StringRes val labelRes: Int
 )
 
 object PromptBuilder {
@@ -24,23 +27,28 @@ object PromptBuilder {
     val instructionPresets: List<SystemInstructionPreset> = listOf(
         SystemInstructionPreset(
             label = "Numbers as digits",
-            instruction = "Write numbers, times, dates, and percentages as digits (18:30, 15%, 3 days)."
+            instruction = "Write numbers, times, dates, and percentages as digits (18:30, 15%, 3 days).",
+            labelRes = R.string.preset_numbers_label
         ),
         SystemInstructionPreset(
             label = "Numbered lists",
-            instruction = "Format 3 or more enumerated items as a numbered list."
+            instruction = "Format 3 or more enumerated items as a numbered list.",
+            labelRes = R.string.preset_lists_label
         ),
         SystemInstructionPreset(
             label = "Keep tech terms",
-            instruction = "Preserve technical and IT terms in their original form (PR, deploy, API, backend, commit)."
+            instruction = "Preserve technical and IT terms in their original form (PR, deploy, API, backend, commit).",
+            labelRes = R.string.preset_terms_label
         ),
         SystemInstructionPreset(
             label = "No stiff formality",
-            instruction = "Avoid corporate clichés, greetings, and filler politeness."
+            instruction = "Avoid corporate clichés, greetings, and filler politeness.",
+            labelRes = R.string.preset_informal_label
         ),
         SystemInstructionPreset(
             label = "Paragraph breaks",
-            instruction = "Split long multi-topic messages into 2–3 short paragraphs."
+            instruction = "Split long multi-topic messages into 2–3 short paragraphs.",
+            labelRes = R.string.preset_paragraphs_label
         )
     )
 

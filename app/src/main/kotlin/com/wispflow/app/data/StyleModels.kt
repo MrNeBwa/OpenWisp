@@ -1,5 +1,7 @@
 package com.wispflow.app.data
 
+import androidx.annotation.StringRes
+import com.wispflow.app.R
 import com.wispflow.app.ai.CloudConfig
 import com.wispflow.app.ai.DictationMode
 import kotlinx.serialization.SerialName
@@ -32,18 +34,41 @@ enum class NoiseShieldMode {
 }
 
 @Serializable
-enum class CleanupStrength(val label: String, val description: String) {
-    LIGHT("Light", "Remove filler words, stutters, and false starts"),
-    BALANCED("Balanced", "Smooth phrasing while keeping your voice"),
-    STRONG("Strong", "Turn rough speech into clear, structured text")
+enum class CleanupStrength(
+    val label: String,
+    val description: String,
+    @StringRes val labelRes: Int,
+    @StringRes val descriptionRes: Int
+) {
+    LIGHT(
+        label = "Light",
+        description = "Remove filler words, stutters, and false starts",
+        labelRes = R.string.cleanup_light_label,
+        descriptionRes = R.string.cleanup_light_desc
+    ),
+    BALANCED(
+        label = "Balanced",
+        description = "Smooth phrasing while keeping your voice",
+        labelRes = R.string.cleanup_balanced_label,
+        descriptionRes = R.string.cleanup_balanced_desc
+    ),
+    STRONG(
+        label = "Strong",
+        description = "Turn rough speech into clear, structured text",
+        labelRes = R.string.cleanup_strong_label,
+        descriptionRes = R.string.cleanup_strong_desc
+    )
 }
 
 @Serializable
-enum class EmojiMode(val label: String) {
-    NONE("None"),
-    KEEP("As spoken"),
-    BRACKETS("Brackets )"),
-    NATURAL("Natural")
+enum class EmojiMode(
+    val label: String,
+    @StringRes val labelRes: Int
+) {
+    NONE("None", R.string.emoji_none_label),
+    KEEP("As spoken", R.string.emoji_keep_label),
+    BRACKETS("Brackets )", R.string.emoji_brackets_label),
+    NATURAL("Natural", R.string.emoji_natural_label)
 }
 
 @Serializable
@@ -53,10 +78,13 @@ enum class BubbleTheme(val label: String) {
 }
 
 @Serializable
-enum class VoiceBoostLevel(val label: String) {
-    OFF("Off"),
-    AUTO("Auto"),
-    HIGH("High")
+enum class VoiceBoostLevel(
+    val label: String,
+    @StringRes val labelRes: Int
+) {
+    OFF("Off", R.string.voice_boost_off),
+    AUTO("Auto", R.string.voice_boost_auto),
+    HIGH("High", R.string.voice_boost_high)
 }
 
 @Serializable
@@ -78,7 +106,37 @@ data class StyleProfile(
     val instruction: String,
     val isBuiltIn: Boolean = false,
     val usePersonalSamples: Boolean = false
-)
+) {
+    @StringRes
+    fun localizedNameRes(): Int? = when (id) {
+        DEFAULT_PERSONAL_PROFILE_ID -> R.string.style_profile_personal_name
+        DEFAULT_CASUAL_PROFILE_ID -> R.string.style_profile_casual_name
+        DEFAULT_WORK_PROFILE_ID -> R.string.style_profile_work_name
+        DEFAULT_CONCISE_PROFILE_ID -> R.string.style_profile_concise_name
+        DEFAULT_CLEAN_ONLY_PROFILE_ID -> R.string.style_profile_clean_name
+        else -> null
+    }
+
+    @StringRes
+    fun localizedShortNameRes(): Int? = when (id) {
+        DEFAULT_PERSONAL_PROFILE_ID -> R.string.style_profile_personal_short
+        DEFAULT_CASUAL_PROFILE_ID -> R.string.style_profile_casual_short
+        DEFAULT_WORK_PROFILE_ID -> R.string.style_profile_work_short
+        DEFAULT_CONCISE_PROFILE_ID -> R.string.style_profile_concise_short
+        DEFAULT_CLEAN_ONLY_PROFILE_ID -> R.string.style_profile_clean_short
+        else -> null
+    }
+
+    @StringRes
+    fun localizedDescriptionRes(): Int? = when (id) {
+        DEFAULT_PERSONAL_PROFILE_ID -> R.string.style_profile_personal_desc
+        DEFAULT_CASUAL_PROFILE_ID -> R.string.style_profile_casual_desc
+        DEFAULT_WORK_PROFILE_ID -> R.string.style_profile_work_desc
+        DEFAULT_CONCISE_PROFILE_ID -> R.string.style_profile_concise_desc
+        DEFAULT_CLEAN_ONLY_PROFILE_ID -> R.string.style_profile_clean_desc
+        else -> null
+    }
+}
 
 @Serializable
 data class DictationEntry(

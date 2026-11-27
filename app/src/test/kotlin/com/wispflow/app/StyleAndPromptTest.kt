@@ -6,9 +6,11 @@ import com.wispflow.app.audio.AudioEnhanceConfig
 import com.wispflow.app.audio.AudioEnhancer
 import com.wispflow.app.data.AppSettings
 import com.wispflow.app.data.AppThemeId
+import com.wispflow.app.data.CleanupStrength
 import com.wispflow.app.data.EmojiMode
 import com.wispflow.app.data.GermanFormality
 import com.wispflow.app.data.StyleAnalyzer
+import com.wispflow.app.data.StyleProfile
 import com.wispflow.app.data.StyleTraits
 import com.wispflow.app.data.VoiceBoostLevel
 import com.wispflow.app.data.defaultProfiles
@@ -16,6 +18,9 @@ import com.wispflow.app.overlay.PlaceholderDetector
 import com.wispflow.app.ui.theme.OpenWispPalettes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -78,6 +83,27 @@ class StyleAndPromptTest {
             traits
         )
         assertEquals("let's meet at six", cleanedEn)
+
+        val chainedEnComma = RuleBasedCleaner.clean(
+            "Um, like, let's meet at six.",
+            settings.activeProfile(),
+            traits
+        )
+        assertEquals("let's meet at six", chainedEnComma)
+
+        val chainedEnNoComma = RuleBasedCleaner.clean(
+            "Um like, let's meet at six.",
+            settings.activeProfile(),
+            traits
+        )
+        assertEquals("let's meet at six", chainedEnNoComma)
+
+        val chainedEnTriple = RuleBasedCleaner.clean(
+            "Um, you know, like, let's meet at six.",
+            settings.activeProfile(),
+            traits
+        )
+        assertEquals("let's meet at six", chainedEnTriple)
 
         val preservedDe = RuleBasedCleaner.clean(
             "Ich komme, um dir zu helfen, wenn er um sechs da ist.",
@@ -162,6 +188,68 @@ class StyleAndPromptTest {
         assertTrue(analysis.detectedTraits.keepSlangAndCasual)
         assertEquals(EmojiMode.BRACKETS, analysis.detectedTraits.emojiMode)
         assertTrue(analysis.summaryLines.none { Regex("[а-яА-ЯёЁ]").containsMatchIn(it) })
+        assertEquals(analysis.summaryLines.size, analysis.summaryItems.size)
+    }
+
+    @Test
+    fun localizedStringResourcesAreMappedForAllEnumsProfilesPresetsAndAnalysis() {
+        val cleanupLabelIds = CleanupStrength.entries.map { it.labelRes }
+        val cleanupDescIds = CleanupStrength.entries.map { it.descriptionRes }
+        assertTrue(cleanupLabelIds.all { it != 0 })
+        assertTrue(cleanupDescIds.all { it != 0 })
+        assertEquals(CleanupStrength.entries.size, cleanupLabelIds.toSet().size)
+        assertEquals(CleanupStrength.entries.size, cleanupDescIds.toSet().size)
+
+        val emojiLabelIds = EmojiMode.entries.map { it.labelRes }
+        assertTrue(emojiLabelIds.all { it != 0 })
+        assertEquals(EmojiMode.entries.size, emojiLabelIds.toSet().size)
+
+        val boostLabelIds = VoiceBoostLevel.entries.map { it.labelRes }
+        assertTrue(boostLabelIds.all { it != 0 })
+        assertEquals(VoiceBoostLevel.entries.size, boostLabelIds.toSet().size)
+
+        val profiles = defaultProfiles()
+        profiles.forEach { profile ->
+            assertNotNull(profile.localizedNameRes())
+            assertNotNull(profile.localizedShortNameRes())
+            assertNotNull(profile.localizedDescriptionRes())
+            assertNotEquals(0, profile.localizedNameRes())
+            assertNotEquals(0, profile.localizedShortNameRes())
+            assertNotEquals(0, profile.localizedDescriptionRes())
+        }
+        assertEquals(profiles.size, profiles.mapNotNull { it.localizedNameRes() }.toSet().size)
+
+        val customProfile = StyleProfile(
+            id = "custom-123",
+            name = "My Custom",
+            shortName = "Custom",
+            description = "User defined",
+            instruction = "Keep concise"
+        )
+        assertNull(customProfile.localizedNameRes())
+        assertNull(customProfile.localizedShortNameRes())
+        assertNull(customProfile.localizedDescriptionRes())
+
+        val presetLabelIds = PromptBuilder.instructionPresets.map { it.labelRes }
+        assertEquals(5, presetLabelIds.size)
+        assertTrue(presetLabelIds.all { it != 0 })
+        assertEquals(5, presetLabelIds.toSet().size)
+
+        val emptyAnalysis = StyleAnalyzer.analyzeSamples(emptyList(), StyleTraits())
+        assertEquals(1, emptyAnalysis.summaryItems.size)
+        assertEquals(R.string.style_analysis_need_samples, emptyAnalysis.summaryItems.first().textRes)
+
+        val filledAnalysis = StyleAnalyzer.analyzeSamples(
+            listOf("hey, sounds good", "let's meet at 6", "see you soon"),
+            StyleTraits()
+        )
+        assertEquals(4, filledAnalysis.summaryItems.size)
+        assertEquals(R.string.style_analysis_lowercase_pct, filledAnalysis.summaryItems[0].textRes)
+        assertEquals(100, filledAnalysis.summaryItems[0].intArg)
+        assertEquals(R.string.style_analysis_omit_period, filledAnalysis.summaryItems[1].textRes)
+        assertEquals(R.string.style_analysis_length_short, filledAnalysis.summaryItems[2].textRes)
+        assertNotNull(filledAnalysis.summaryItems[2].intArg)
+        assertEquals(R.string.style_analysis_emoji_none, filledAnalysis.summaryItems[3].textRes)
     }
 
     @Test

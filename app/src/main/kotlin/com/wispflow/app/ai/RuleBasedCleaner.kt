@@ -12,9 +12,9 @@ object RuleBasedCleaner {
         // English spoken fillers (avoid colliding with German prepositions/pronouns like "um" / "er")
         Regex("(?iuU)\\b(uh+|uhm+|erm+|umm+|err+)\\b[,\\s]*"),
         Regex("(?iuU)\\bum,\\s*"),
-        Regex("(?iuU)\\bum\\s+(?=(?:uh+|uhm+|erm+|like,|you know,)\\b)"),
+        Regex("(?iuU)\\bum\\s+(?=(?:(?:uh+|uhm+|erm+)\\b|like,|you know,))"),
         Regex("(?iuU)\\b(you know|i mean),\\s*"),
-        Regex("(?iuU)(?:^|,\\s*)like,\\s*"),
+        Regex("(?iuU)(?:^\\s*|,\\s*)like,\\s*"),
         // German spoken fillers
         Regex("(?iuU)\\b(äh+|ähm+|öhm+|öh+|hm+|hmm+|halt|quasi|sozusagen|na ja|naja)\\b[,\\s]*"),
         Regex("(?iuU)\\balso,\\s*")
@@ -27,9 +27,14 @@ object RuleBasedCleaner {
         var text = rawText.trim()
         if (text.isEmpty()) return ""
 
-        for (p in fillerPatterns) {
-            text = p.replace(text, " ")
-        }
+        var pass = 0
+        do {
+            val before = text
+            for (p in fillerPatterns) {
+                text = p.replace(text, " ").trim()
+            }
+            pass++
+        } while (text != before && pass < 5)
         text = leadingDiscourseFillerRegex.replace(text, "")
         text = repeatedWordRegex.replace(text, "$1")
         text = text

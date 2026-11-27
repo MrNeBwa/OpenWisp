@@ -184,6 +184,55 @@
     <string name="style_dialog_instruction">Instruction</string>
     <string name="style_dialog_use_samples">Apply personal samples &amp; habits</string>
 
+    <!-- Built-in Style Profiles -->
+    <string name="style_profile_personal_name">My Style</string>
+    <string name="style_profile_personal_short">Mine</string>
+    <string name="style_profile_personal_desc">Matches your writing samples and chat habits</string>
+    <string name="style_profile_casual_name">Personal Chat</string>
+    <string name="style_profile_casual_short">Chat</string>
+    <string name="style_profile_casual_desc">Natural, conversational message for chats</string>
+    <string name="style_profile_work_name">Work</string>
+    <string name="style_profile_work_short">Work</string>
+    <string name="style_profile_work_desc">Clear and focused for team chats and email</string>
+    <string name="style_profile_concise_name">Concise</string>
+    <string name="style_profile_concise_short">Brief</string>
+    <string name="style_profile_concise_desc">Core point in 1–2 crisp sentences</string>
+    <string name="style_profile_clean_name">Clean Only</string>
+    <string name="style_profile_clean_short">Clean</string>
+    <string name="style_profile_clean_desc">Remove fillers and stutters without rewriting</string>
+
+    <!-- Instruction Presets -->
+    <string name="preset_numbers_label">Numbers as digits</string>
+    <string name="preset_lists_label">Numbered lists</string>
+    <string name="preset_terms_label">Keep tech terms</string>
+    <string name="preset_informal_label">No stiff formality</string>
+    <string name="preset_paragraphs_label">Paragraph breaks</string>
+
+    <!-- Cleanup Strength & Emoji Modes -->
+    <string name="cleanup_light_label">Light</string>
+    <string name="cleanup_light_desc">Remove filler words, stutters, and false starts</string>
+    <string name="cleanup_balanced_label">Balanced</string>
+    <string name="cleanup_balanced_desc">Smooth phrasing while keeping your voice</string>
+    <string name="cleanup_strong_label">Strong</string>
+    <string name="cleanup_strong_desc">Turn rough speech into clear, structured text</string>
+    <string name="emoji_none_label">None</string>
+    <string name="emoji_keep_label">As spoken</string>
+    <string name="emoji_brackets_label">Brackets )</string>
+    <string name="emoji_natural_label">Natural</string>
+
+    <!-- Style Analysis Summary -->
+    <string name="style_analysis_need_samples">Add at least 3 of your own messages to analyze your style</string>
+    <string name="style_analysis_lowercase_pct">Starts messages lowercase (%1$d%% of messages)</string>
+    <string name="style_analysis_capitalized">Starts messages capitalized</string>
+    <string name="style_analysis_omit_period">Usually omits trailing period</string>
+    <string name="style_analysis_keep_period">Uses trailing periods</string>
+    <string name="style_analysis_length_short">Short, concise messages (~%1$d words)</string>
+    <string name="style_analysis_length_medium">Medium-length phrases (~%1$d words)</string>
+    <string name="style_analysis_length_long">Detailed style (~%1$d words)</string>
+    <string name="style_analysis_emoji_brackets">Uses bracket emoticons ) in chat</string>
+    <string name="style_analysis_emoji_natural">Occasionally adds emoji</string>
+    <string name="style_analysis_emoji_none">Writes without extra emoji</string>
+
     <!-- Models Screen -->
     <string name="models_title">Models</string>
     <string name="models_stt_section">Speech Recognition (STT)</string>

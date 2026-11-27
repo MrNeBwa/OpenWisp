@@ -1,8 +1,17 @@
 package com.wispflow.app.data
 
+import androidx.annotation.StringRes
+import com.wispflow.app.R
+
+data class StyleAnalysisItem(
+    @StringRes val textRes: Int,
+    val intArg: Int? = null
+)
+
 data class StyleAnalysisSummary(
     val detectedTraits: StyleTraits,
-    val summaryLines: List<String>
+    val summaryLines: List<String>,
+    val summaryItems: List<StyleAnalysisItem> = emptyList()
 )
 
 object StyleAnalyzer {
@@ -39,8 +48,9 @@ object StyleAnalyzer {
         val cleaned = samples.map { it.trim() }.filter { it.length >= 3 }
         if (cleaned.isEmpty()) {
             return StyleAnalysisSummary(
-                base,
-                listOf("Add at least 3 of your own messages to analyze your style")
+                detectedTraits = base,
+                summaryLines = listOf("Add at least 3 of your own messages to analyze your style"),
+                summaryItems = listOf(StyleAnalysisItem(R.string.style_analysis_need_samples))
             )
         }
 
@@ -77,6 +87,8 @@ object StyleAnalyzer {
         val lowercaseRatio = if (letterStarts > 0) lowercaseStarts.toFloat() / letterStarts else 0f
         val periodRatio = endsWithPeriod / n
         val avgWords = totalWords / n
+        val lowercasePct = (lowercaseRatio * 100).toInt()
+        val avgWordsRounded = avgWords.toInt()
 
         val preferLowercase = lowercaseRatio >= 0.5f
         val omitPeriod = periodRatio < 0.45f
@@ -90,7 +102,7 @@ object StyleAnalyzer {
         val lines = buildList {
             add(
                 if (preferLowercase) {
-                    "Starts messages lowercase (${(lowercaseRatio * 100).toInt()}% of messages)"
+                    "Starts messages lowercase ($lowercasePct% of messages)"
                 } else {
                     "Starts messages capitalized"
                 }
@@ -101,15 +113,41 @@ object StyleAnalyzer {
             )
             add(
                 when {
-                    avgWords <= 8f -> "Short, concise messages (~${avgWords.toInt()} words)"
-                    avgWords <= 18f -> "Medium-length phrases (~${avgWords.toInt()} words)"
-                    else -> "Detailed style (~${avgWords.toInt()} words)"
+                    avgWords <= 8f -> "Short, concise messages (~$avgWordsRounded words)"
+                    avgWords <= 18f -> "Medium-length phrases (~$avgWordsRounded words)"
+                    else -> "Detailed style (~$avgWordsRounded words)"
                 }
             )
             when (emojiMode) {
                 EmojiMode.BRACKETS -> add("Uses bracket emoticons ) in chat")
                 EmojiMode.NATURAL -> add("Occasionally adds emoji")
                 else -> add("Writes without extra emoji")
+            }
+        }
+
+        val items = buildList {
+            add(
+                if (preferLowercase) {
+                    StyleAnalysisItem(R.string.style_analysis_lowercase_pct, lowercasePct)
+                } else {
+                    StyleAnalysisItem(R.string.style_analysis_capitalized)
+                }
+            )
+            add(
+                if (omitPeriod) StyleAnalysisItem(R.string.style_analysis_omit_period)
+                else StyleAnalysisItem(R.string.style_analysis_keep_period)
+            )
+            add(
+                when {
+                    avgWords <= 8f -> StyleAnalysisItem(R.string.style_analysis_length_short, avgWordsRounded)
+                    avgWords <= 18f -> StyleAnalysisItem(R.string.style_analysis_length_medium, avgWordsRounded)
+                    else -> StyleAnalysisItem(R.string.style_analysis_length_long, avgWordsRounded)
+                }
+            )
+            when (emojiMode) {
+                EmojiMode.BRACKETS -> add(StyleAnalysisItem(R.string.style_analysis_emoji_brackets))
+                EmojiMode.NATURAL -> add(StyleAnalysisItem(R.string.style_analysis_emoji_natural))
+                else -> add(StyleAnalysisItem(R.string.style_analysis_emoji_none))
             }
         }
 
@@ -120,7 +158,7 @@ object StyleAnalyzer {
             emojiMode = emojiMode
         )
 
-        return StyleAnalysisSummary(updated, lines)
+        return StyleAnalysisSummary(updated, lines, items)
     }
 
     fun splitPastedMessages(rawBlock: String): List<String> {

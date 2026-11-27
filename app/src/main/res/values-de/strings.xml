@@ -184,6 +184,55 @@
     <string name="style_dialog_instruction">Anweisung</string>
     <string name="style_dialog_use_samples">Eigene Proben &amp; Gewohnheiten anwenden</string>
 
+    <!-- Built-in Style Profiles -->
+    <string name="style_profile_personal_name">Mein Stil</string>
+    <string name="style_profile_personal_short">Ich</string>
+    <string name="style_profile_personal_desc">Passt sich deinen Schreibproben und Gewohnheiten an</string>
+    <string name="style_profile_casual_name">Privater Chat</string>
+    <string name="style_profile_casual_short">Chat</string>
+    <string name="style_profile_casual_desc">Lockerer, natürlicher Ton für Messenger</string>
+    <string name="style_profile_work_name">Arbeit</string>
+    <string name="style_profile_work_short">Arbeit</string>
+    <string name="style_profile_work_desc">Klar und sachlich für Team-Chats und E-Mails</string>
+    <string name="style_profile_concise_name">Kurz</string>
+    <string name="style_profile_concise_short">Kurz</string>
+    <string name="style_profile_concise_desc">Das Wichtigste in 1–2 knappen Sätzen</string>
+    <string name="style_profile_clean_name">Nur bereinigen</string>
+    <string name="style_profile_clean_short">Bereinigen</string>
+    <string name="style_profile_clean_desc">Entfernt Füllwörter und Stottern ohne Umformulierung</string>
+
+    <!-- Instruction Presets -->
+    <string name="preset_numbers_label">Zahlen als Ziffern</string>
+    <string name="preset_lists_label">Nummerierte Listen</string>
+    <string name="preset_terms_label">Fachbegriffe behalten</string>
+    <string name="preset_informal_label">Ohne Floskeln</string>
+    <string name="preset_paragraphs_label">Absätze gliedern</string>
+
+    <!-- Cleanup Strength & Emoji Modes -->
+    <string name="cleanup_light_label">Leicht</string>
+    <string name="cleanup_light_desc">Füllwörter, Stottern und Versprecher entfernen</string>
+    <string name="cleanup_balanced_label">Ausgewogen</string>
+    <string name="cleanup_balanced_desc">Flüssigere Formulierungen im eigenen Ton</string>
+    <string name="cleanup_strong_label">Stark</string>
+    <string name="cleanup_strong_desc">Rohe Sprache in klaren, strukturierten Text verwandeln</string>
+    <string name="emoji_none_label">Keine</string>
+    <string name="emoji_keep_label">Wie gesprochen</string>
+    <string name="emoji_brackets_label">Klammern )</string>
+    <string name="emoji_natural_label">Natürlich</string>
+
+    <!-- Style Analysis Summary -->
+    <string name="style_analysis_need_samples">Füge mindestens 3 eigene Nachrichten hinzu, um deinen Stil zu analysieren</string>
+    <string name="style_analysis_lowercase_pct">Beginnt Nachrichten kleingeschrieben (%1$d%%)</string>
+    <string name="style_analysis_capitalized">Beginnt Nachrichten großgeschrieben</string>
+    <string name="style_analysis_omit_period">Meist ohne Punkt am Satzende</string>
+    <string name="style_analysis_keep_period">Setzt einen Punkt am Satzende</string>
+    <string name="style_analysis_length_short">Kurze, prägnante Nachrichten (~%1$d Wörter)</string>
+    <string name="style_analysis_length_medium">Mittellange Sätze (~%1$d Wörter)</string>
+    <string name="style_analysis_length_long">Ausführlicher Schreibstil (~%1$d Wörter)</string>
+    <string name="style_analysis_emoji_brackets">Nutzt Klammern ) als Emoticons im Chat</string>
+    <string name="style_analysis_emoji_natural">Verwendet gelegentlich Emojis</string>
+    <string name="style_analysis_emoji_none">Schreibt ohne zusätzliche Emojis</string>
+
     <!-- Models Screen -->
     <string name="models_title">Modelle</string>
     <string name="models_stt_section">Spracherkennung (STT)</string>
