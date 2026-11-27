@@ -4,6 +4,8 @@ import com.wispflow.app.ai.PipelineState
 import com.wispflow.app.ai.WispPipeline
 import com.wispflow.app.audio.AudioDiagnostics
 import com.wispflow.app.audio.AudioEnhanceConfig
+import com.wispflow.app.audio.AudioPreviewPlayer
+import com.wispflow.app.audio.DrainStepResult
 import com.wispflow.app.audio.NeuralDenoiserBackend
 import com.wispflow.app.audio.NeuralVadBackend
 import com.wispflow.app.audio.VadTrimResult
@@ -338,5 +340,89 @@ class WavAndEnrollmentTest {
         )
         assertTrue(captured.diagnostics.speechDetected)
         assertEquals("GTCRN", captured.diagnostics.activeEngineLabel)
+    }
+
+    @Test
+    fun audioPreviewPlayerInputGuardsAndLifecycleKeepIsPlayingFalse() {
+        val player = AudioPreviewPlayer()
+        assertFalse(player.isPlaying.value)
+
+        player.playPcm(FloatArray(0), 16000)
+        assertFalse("Empty buffer must not mark player as playing", player.isPlaying.value)
+
+        val validSample = floatArrayOf(0.1f, -0.1f, 0.2f, -0.2f)
+        player.playPcm(validSample, sampleRate = 0)
+        assertFalse("Zero sampleRate must not mark player as playing", player.isPlaying.value)
+
+        player.playPcm(validSample, sampleRate = -16000)
+        assertFalse("Negative sampleRate must not mark player as playing", player.isPlaying.value)
+
+        player.stop()
+        assertFalse(player.isPlaying.value)
+
+        player.release()
+        assertFalse(player.isPlaying.value)
+    }
+
+    @Test
+    fun audioPreviewPlayerDrainCalculationAndLifecycleStepEvaluation() {
+        assertEquals(0L, AudioPreviewPlayer.computeMaxDrainWaitMs(0, 8192, 16000))
+        assertEquals(0L, AudioPreviewPlayer.computeMaxDrainWaitMs(16000, 8192, 0))
+
+        // 8192-byte buffer = 4096 frames = 256 ms at 16 kHz; + 350 ms margin = 606 ms
+        assertEquals(606L, AudioPreviewPlayer.computeMaxDrainWaitMs(16000, 8192, 16000))
+        // Short 100 ms clip (1600 frames) caps buffered frames to 1600 -> 100 + 350 = 450 ms
+        assertEquals(450L, AudioPreviewPlayer.computeMaxDrainWaitMs(1600, 8192, 16000))
+        // Huge buffer clamps safely at 3000 ms upper bound
+        assertEquals(3000L, AudioPreviewPlayer.computeMaxDrainWaitMs(320000, 128000, 16000))
+
+        // Active forward progress continues
+        assertEquals(
+            DrainStepResult.CONTINUE,
+            AudioPreviewPlayer.evaluateDrainStep(
+                headFrames = 2000L,
+                targetFrames = 4096,
+                lastHeadFrames = 1500L,
+                elapsedSinceProgressMs = 20L,
+                elapsedTotalMs = 120L,
+                maxWaitMs = 606L
+            )
+        )
+        // Reached target written frames -> COMPLETE
+        assertEquals(
+            DrainStepResult.COMPLETE,
+            AudioPreviewPlayer.evaluateDrainStep(
+                headFrames = 4096L,
+                targetFrames = 4096,
+                lastHeadFrames = 3800L,
+                elapsedSinceProgressMs = 0L,
+                elapsedTotalMs = 260L,
+                maxWaitMs = 606L
+            )
+        )
+        // Stalled head with zero progress past stall timeout -> STALLED
+        assertEquals(
+            DrainStepResult.STALLED,
+            AudioPreviewPlayer.evaluateDrainStep(
+                headFrames = 4032L,
+                targetFrames = 4096,
+                lastHeadFrames = 4032L,
+                elapsedSinceProgressMs = 220L,
+                elapsedTotalMs = 450L,
+                maxWaitMs = 606L
+            )
+        )
+        // Total wait exceeded maxWaitMs -> TIMED_OUT
+        assertEquals(
+            DrainStepResult.TIMED_OUT,
+            AudioPreviewPlayer.evaluateDrainStep(
+                headFrames = 3900L,
+                targetFrames = 4096,
+                lastHeadFrames = 3800L,
+                elapsedSinceProgressMs = 15L,
+                elapsedTotalMs = 606L,
+                maxWaitMs = 606L
+            )
+        )
     }
 }
