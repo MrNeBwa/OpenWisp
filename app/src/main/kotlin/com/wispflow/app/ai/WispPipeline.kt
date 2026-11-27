@@ -6,12 +6,16 @@ import android.content.Context
 import android.util.Log
 import com.wispflow.app.ai.cloud.OpenAiCompatibleClient
 import com.wispflow.app.ai.stt.LiveSystemSpeechEngine
+import com.wispflow.app.audio.AudioDiagnostics
 import com.wispflow.app.audio.AudioEnhanceConfig
+import com.wispflow.app.audio.NeuralVadTrimmer
+import com.wispflow.app.audio.SherpaSpeechDenoiser
 import com.wispflow.app.audio.VoiceRecorder
 import com.wispflow.app.data.AppSettings
 import com.wispflow.app.data.DeviceCapabilities
 import com.wispflow.app.data.DictationEntry
 import com.wispflow.app.data.ModelCatalog
+import com.wispflow.app.data.NoiseShieldMode
 import com.wispflow.app.data.ResolvedSttModel
 import com.wispflow.app.data.SettingsRepository
 import com.wispflow.app.data.StyleProfile
@@ -63,7 +67,8 @@ sealed interface PipelineState {
         val autoInserted: Boolean,
         val autoCopied: Boolean,
         val modeTag: String = "Local",
-        val usedOfflineFallback: Boolean = false
+        val usedOfflineFallback: Boolean = false,
+        val audioDiagnostics: AudioDiagnostics? = null
     ) : PipelineState {
         val totalProcessingMs: Long get() = sttMs + llmMs
     }
@@ -77,6 +82,10 @@ class WispPipeline(
 ) {
     companion object {
         private const val TAG = "WispPipeline"
+
+        internal fun shouldUseNeuralShield(settings: AppSettings, runAudioShield: Boolean): Boolean {
+            return runAudioShield && settings.noiseSuppression && settings.noiseShieldMode != NoiseShieldMode.OFF
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -98,6 +107,14 @@ class WispPipeline(
 
     val elapsedMs: StateFlow<Long>
         get() = if (usingLiveSystem) liveSystemSpeech.elapsedMs else recorder.elapsedMs
+
+    val spectrumBands: StateFlow<FloatArray> = recorder.spectrumBands
+
+    private val _lastAudioPair = MutableStateFlow<Pair<FloatArray, FloatArray>?>(null)
+    val lastAudioPair: StateFlow<Pair<FloatArray, FloatArray>?> = _lastAudioPair.asStateFlow()
+
+    private val _lastDiagnostics = MutableStateFlow<AudioDiagnostics?>(null)
+    val lastDiagnostics: StateFlow<AudioDiagnostics?> = _lastDiagnostics.asStateFlow()
 
     private val _sttLoadedName = MutableStateFlow<String?>(null)
     val sttLoadedName: StateFlow<String?> = _sttLoadedName.asStateFlow()
@@ -160,6 +177,9 @@ class WispPipeline(
         sttModel: ResolvedSttModel?,
         pushToTalk: Boolean
     ): Boolean {
+        _lastAudioPair.value = null
+        _lastDiagnostics.value = null
+
         if (plan.sttRoute is SttRoute.LiveSystem) {
             usingLiveSystem = true
             _state.value = PipelineState.Recording(
@@ -202,7 +222,8 @@ class WispPipeline(
         usingLiveSystem = false
         val enhanceConfig = AudioEnhanceConfig(
             noiseSuppression = settings.noiseSuppression,
-            boostLevel = settings.voiceBoostLevel
+            boostLevel = settings.voiceBoostLevel,
+            noiseShieldMode = settings.noiseShieldMode
         )
         val started = recorder.start(enhanceConfig)
         if (!started) {
@@ -241,8 +262,8 @@ class WispPipeline(
             return
         }
 
-        val audio = recorder.stop()
-        if (audio.samples.size < VoiceRecorder.SAMPLE_RATE / 4) {
+        val rawSamples = recorder.stopRaw()
+        if (rawSamples.size < VoiceRecorder.SAMPLE_RATE / 4) {
             _state.value = PipelineState.Idle
             return
         }
@@ -271,8 +292,46 @@ class WispPipeline(
             }
         }
 
+        _state.value = PipelineState.Transcribing("Cleaning audio...")
+
         activeJob = scope.launch {
             try {
+                val enhanceConfig = AudioEnhanceConfig(
+                    noiseSuppression = settings.noiseSuppression,
+                    boostLevel = settings.voiceBoostLevel,
+                    noiseShieldMode = settings.noiseShieldMode
+                )
+                val useNeuralShield = shouldUseNeuralShield(settings, initialPlan.runAudioShield)
+                val denoiser = if (useNeuralShield) {
+                    SherpaSpeechDenoiser.backendFor(
+                        context = context,
+                        mode = settings.noiseShieldMode,
+                        selectedDenoiserModelId = settings.selectedDenoiserModelId,
+                        threads = settings.cpuThreads.coerceIn(1, 4)
+                    )
+                } else {
+                    null
+                }
+                val vad = if (useNeuralShield) {
+                    NeuralVadTrimmer.backendFor(context)
+                } else {
+                    null
+                }
+
+                val audio = recorder.enhanceCaptured(
+                    rawSamples = rawSamples,
+                    config = enhanceConfig,
+                    denoiser = denoiser,
+                    vad = vad
+                )
+                _lastDiagnostics.value = audio.diagnostics
+                _lastAudioPair.value = audio.rawSamples to audio.enhancedSamples
+
+                if (!audio.diagnostics.speechDetected || audio.enhancedSamples.isEmpty()) {
+                    _state.value = PipelineState.Error("No speech detected in background noise")
+                    return@launch
+                }
+
                 var effectivePlan = initialPlan
                 var usedOfflineFallback = false
 
@@ -285,7 +344,7 @@ class WispPipeline(
                             )
                             return@launch
                         }
-                        runLocalStt(localSttModel, settings, audio.samples)
+                        runLocalStt(localSttModel, settings, audio.enhancedSamples)
                             ?: return@launch
                     }
 
@@ -301,7 +360,7 @@ class WispPipeline(
                             baseUrl = sttRoute.baseUrl,
                             apiKey = settingsRepo.getCloudSttApiKey(),
                             model = sttRoute.model,
-                            samples = audio.samples,
+                            samples = audio.enhancedSamples,
                             sampleRate = VoiceRecorder.SAMPLE_RATE,
                             language = settings.language,
                             prompt = initialPrompt
@@ -331,7 +390,7 @@ class WispPipeline(
                                         _state.value = PipelineState.Error("No local STT model for offline fallback")
                                         return@launch
                                     }
-                                    runLocalStt(localSttModel, settings, audio.samples)
+                                    runLocalStt(localSttModel, settings, audio.enhancedSamples)
                                         ?: return@launch
                                 }
 
@@ -369,7 +428,8 @@ class WispPipeline(
                     sttTag = sttOutcome.sttTag,
                     plan = effectivePlan,
                     usedOfflineFallback = usedOfflineFallback,
-                    profileOverride = null
+                    profileOverride = null,
+                    audioDiagnostics = audio.diagnostics
                 )
             } catch (_: CancellationException) {
                 _state.value = PipelineState.Idle
@@ -538,7 +598,8 @@ class WispPipeline(
         sttTag: String,
         plan: ExecutionPlan.Execute,
         usedOfflineFallback: Boolean,
-        profileOverride: StyleProfile?
+        profileOverride: StyleProfile?,
+        audioDiagnostics: AudioDiagnostics? = null
     ) {
         activeJob = scope.launch {
             try {
@@ -549,7 +610,8 @@ class WispPipeline(
                     sttTag = sttTag,
                     plan = plan,
                     usedOfflineFallback = usedOfflineFallback,
-                    profileOverride = profileOverride
+                    profileOverride = profileOverride,
+                    audioDiagnostics = audioDiagnostics
                 )
             } catch (_: CancellationException) {
                 _state.value = PipelineState.Idle
@@ -566,7 +628,8 @@ class WispPipeline(
         sttTag: String,
         plan: ExecutionPlan.Execute,
         usedOfflineFallback: Boolean,
-        profileOverride: StyleProfile?
+        profileOverride: StyleProfile?,
+        audioDiagnostics: AudioDiagnostics? = null
     ) {
         val settings = settingsRepo.current
         val profile = profileOverride ?: settings.activeProfile()
@@ -699,7 +762,8 @@ class WispPipeline(
             autoInserted = inserted,
             autoCopied = copied,
             modeTag = finalModeTag,
-            usedOfflineFallback = effectiveFallback
+            usedOfflineFallback = effectiveFallback,
+            audioDiagnostics = audioDiagnostics
         )
     }
 
@@ -833,6 +897,8 @@ class WispPipeline(
             WhisperEngine.release()
             SherpaSttEngine.release()
             LlamaEngine.release()
+            SherpaSpeechDenoiser.release()
+            NeuralVadTrimmer.release()
             _sttLoadedName.value = null
             _sttBackend.value = ""
             _llmLoadedName.value = null

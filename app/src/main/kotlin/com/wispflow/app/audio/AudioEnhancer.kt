@@ -1,67 +1,175 @@
 package com.wispflow.app.audio
 
+import com.wispflow.app.data.NoiseShieldMode
 import com.wispflow.app.data.VoiceBoostLevel
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
-data class AudioEnhanceConfig(
-    val noiseSuppression: Boolean = true,
-    val boostLevel: VoiceBoostLevel = VoiceBoostLevel.AUTO
-)
-
 /**
- * Pure, low-latency speech DSP pipeline engineered for quiet/whispered voices:
- * 1. 85 Hz 2nd-order Butterworth high-pass filter (removes DC offset, AC hum, breath/desk rumble)
- * 2. Adaptive noise-floor estimation + lookahead smooth soft noise gate (suppresses hiss without chopping consonants)
- * 3. Adaptive speech-aware leading/trailing silence trimming (never clips quiet voices)
- * 4. SNR-guarded loudness normalization + smooth soft-knee peak limiter (boosts quiet speech cleanly)
+ * 4-stage speech audio enhancement pipeline engineered for noisy transit & quiet whispers:
+ * 1. 80 Hz 2nd-order Butterworth high-pass filter (crushes sub-bass U-Bahn rumble & DC offset)
+ * 2. Neural speech denoiser (GTCRN / DPDFNet / VoxLock) or adaptive soft noise gate fallback
+ * 3. Neural TEN-VAD silence trimming (with quiet-whisper safety guard) or classical trim
+ * 4. SNR-guarded loudness normalization to target 0.16f + smooth soft-knee peak limiter (< 0.99f)
  */
 object AudioEnhancer {
 
     private const val FRAME_MS = 20
-    private const val HIGH_PASS_HZ = 85.0
+    private const val PEAK_FRAME_MS = 40
+    private const val HIGH_PASS_HZ = 80.0
     private const val GATE_FLOOR_GAIN = 0.35f
     private const val SOFT_KNEE_START = 0.80f
     private const val SOFT_KNEE_HEADROOM = 0.18f
+    private const val TARGET_AUTO_RMS = 0.16f
+    private const val LABEL_CLASSICAL_DSP = "Classical DSP"
+    private const val LABEL_OFF = "Off"
 
     fun enhance(
         rawSamples: FloatArray,
         sampleRate: Int = 16000,
         config: AudioEnhanceConfig = AudioEnhanceConfig()
     ): FloatArray {
-        if (rawSamples.isEmpty()) return rawSamples
+        return enhancePipeline(
+            rawSamples = rawSamples,
+            sampleRate = sampleRate,
+            config = config,
+            denoiser = null,
+            vad = null
+        ).samples
+    }
 
+    fun enhancePipeline(
+        rawSamples: FloatArray,
+        sampleRate: Int = 16000,
+        config: AudioEnhanceConfig = AudioEnhanceConfig(),
+        denoiser: NeuralDenoiserBackend? = null,
+        vad: NeuralVadBackend? = null
+    ): EnhancedAudioResult {
+        if (rawSamples.isEmpty() || sampleRate <= 0) {
+            return EnhancedAudioResult(
+                samples = FloatArray(0),
+                diagnostics = AudioDiagnostics(
+                    rawDurationMs = 0L,
+                    outputDurationMs = 0L,
+                    rawRms = 0f,
+                    outputRms = 0f,
+                    estimatedSnrGainDb = 0f,
+                    denoiseMs = 0L,
+                    vadMs = 0L,
+                    activeEngineLabel = LABEL_OFF,
+                    speechDetected = false
+                )
+            )
+        }
+
+        val rawDurationMs = (rawSamples.size * 1000L) / sampleRate
+        val rawRms = computeRms(rawSamples)
         val frameLen = (sampleRate * FRAME_MS / 1000).coerceAtLeast(160)
-        val filtered = if (config.noiseSuppression) {
-            applyHighPass85Hz(rawSamples, sampleRate)
+        val shieldActive = config.noiseSuppression && config.noiseShieldMode != NoiseShieldMode.OFF
+
+        // Stage 1: 80 Hz Butterworth HPF (or DC offset removal when shield is off)
+        val filtered = if (shieldActive) {
+            applyHighPass80Hz(rawSamples, sampleRate)
         } else {
             removeDcOffset(rawSamples)
         }
 
-        val frameRms = computeFrameRms(filtered, frameLen)
-        if (frameRms.isEmpty()) return filtered
+        // Stage 2: Neural denoiser (or classical soft noise gate when no neural backend is attached)
+        val denoised: FloatArray
+        val denoiseMs: Long
+        val activeEngineLabel: String
 
-        val noiseRms = estimateNoiseFloor(frameRms)
-
-        val denoised = if (config.noiseSuppression) {
-            applySoftNoiseGate(filtered, frameRms, frameLen, noiseRms)
+        if (shieldActive && denoiser != null) {
+            val t0 = System.nanoTime()
+            val (denoisedSamples, label) = denoiser.denoise(filtered, sampleRate)
+            denoiseMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+            denoised = if (denoisedSamples.isNotEmpty()) denoisedSamples else filtered
+            activeEngineLabel = label
+        } else if (shieldActive) {
+            val filteredRms = computeFrameRms(filtered, frameLen)
+            val gateNoiseRms = if (filteredRms.isNotEmpty()) estimateNoiseFloor(filteredRms) else 0f
+            denoised = if (filteredRms.isNotEmpty()) {
+                applySoftNoiseGate(filtered, filteredRms, frameLen, gateNoiseRms)
+            } else {
+                filtered
+            }
+            denoiseMs = 0L
+            activeEngineLabel = LABEL_CLASSICAL_DSP
         } else {
-            filtered
+            denoised = filtered
+            denoiseMs = 0L
+            activeEngineLabel = LABEL_OFF
         }
 
-        val trimmed = trimAdaptiveSilence(denoised, sampleRate, frameLen, noiseRms)
-
-        return if (config.boostLevel != VoiceBoostLevel.OFF) {
-            applyAdaptiveGainAndLimiter(trimmed, frameLen, noiseRms, config)
+        val denoisedFrameRms = computeFrameRms(denoised, frameLen)
+        val denoisedNoiseRms = if (denoisedFrameRms.isNotEmpty()) estimateNoiseFloor(denoisedFrameRms) else 0f
+        val estimatedSnrGainDb = if (shieldActive) {
+            estimateSnrGainDb(rawSamples, denoised, frameLen)
         } else {
+            0f
+        }
+
+        // Stage 3: Neural VAD trim (with quiet-whisper safety guard) or classical silence trim
+        val trimmed: FloatArray
+        val vadMs: Long
+        val speechDetected: Boolean
+
+        if (vad != null) {
+            val t0 = System.nanoTime()
+            val vadResult = vad.extractSpeech(denoised, sampleRate)
+            vadMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+            if (vadResult.speechDetected && vadResult.samples.isNotEmpty()) {
+                trimmed = vadResult.samples
+                speechDetected = true
+            } else if (computePeakFrameRms(denoised, sampleRate) >= NeuralVadTrimmer.WHISPER_GUARD_RMS_THRESHOLD) {
+                trimmed = denoised
+                speechDetected = true
+            } else {
+                trimmed = FloatArray(0)
+                speechDetected = false
+            }
+        } else {
+            vadMs = 0L
+            trimmed = trimAdaptiveSilence(denoised, sampleRate, frameLen, denoisedNoiseRms)
+            speechDetected = computePeakFrameRms(trimmed, sampleRate) >= 0.0003f
+        }
+
+        // Stage 4: SNR-guarded loudness normalization + smooth soft-knee peak limiter
+        val output = if (!speechDetected || trimmed.isEmpty() || config.boostLevel == VoiceBoostLevel.OFF) {
             trimmed
+        } else {
+            applyAdaptiveGainAndLimiter(
+                samples = trimmed,
+                frameLen = frameLen,
+                noiseRms = denoisedNoiseRms,
+                boostLevel = config.boostLevel
+            )
         }
+
+        val outputDurationMs = (output.size * 1000L) / sampleRate
+        val outputRms = computeRms(output)
+
+        return EnhancedAudioResult(
+            samples = output,
+            diagnostics = AudioDiagnostics(
+                rawDurationMs = rawDurationMs,
+                outputDurationMs = outputDurationMs,
+                rawRms = rawRms,
+                outputRms = outputRms,
+                estimatedSnrGainDb = estimatedSnrGainDb,
+                denoiseMs = denoiseMs,
+                vadMs = vadMs,
+                activeEngineLabel = activeEngineLabel,
+                speechDetected = speechDetected
+            )
+        )
     }
 
     private fun removeDcOffset(samples: FloatArray): FloatArray {
@@ -73,9 +181,12 @@ object AudioEnhancer {
     }
 
     /**
-     * 2nd-order Butterworth high-pass biquad (Direct Form II Transposed).
+     * 2nd-order Butterworth high-pass biquad at 80 Hz (Direct Form II Transposed).
      */
-    private fun applyHighPass85Hz(samples: FloatArray, sampleRate: Int): FloatArray {
+    internal fun applyHighPass80Hz(samples: FloatArray, sampleRate: Int): FloatArray {
+        if (samples.isEmpty() || sampleRate <= 0 || HIGH_PASS_HZ >= sampleRate * 0.5) {
+            return samples.copyOf()
+        }
         val w0 = 2.0 * PI * HIGH_PASS_HZ / sampleRate.toDouble()
         val cosW0 = cos(w0)
         val sinW0 = sin(w0)
@@ -101,7 +212,27 @@ object AudioEnhancer {
         return out
     }
 
+    internal fun computeRms(samples: FloatArray): Float {
+        if (samples.isEmpty()) return 0f
+        var sumSq = 0.0
+        for (s in samples) {
+            val v = s.toDouble()
+            sumSq += v * v
+        }
+        return sqrt(sumSq / samples.size).toFloat()
+    }
+
+    internal fun computePeakFrameRms(samples: FloatArray, sampleRate: Int): Float {
+        if (samples.isEmpty()) return 0f
+        if (sampleRate <= 0) return computeRms(samples)
+        val frameLen = (sampleRate * PEAK_FRAME_MS / 1000).coerceAtLeast(160)
+        if (samples.size <= frameLen) return computeRms(samples)
+        val frameRms = computeFrameRms(samples, frameLen)
+        return frameRms.maxOrNull() ?: 0f
+    }
+
     private fun computeFrameRms(samples: FloatArray, frameLen: Int): FloatArray {
+        if (samples.isEmpty()) return FloatArray(0)
         val numFrames = (samples.size + frameLen - 1) / frameLen
         val rms = FloatArray(numFrames)
         for (f in 0 until numFrames) {
@@ -115,6 +246,13 @@ object AudioEnhancer {
             rms[f] = sqrt(sumSq / (end - start).coerceAtLeast(1)).toFloat()
         }
         return rms
+    }
+
+    private fun percentile(values: FloatArray, fraction: Float): Float {
+        if (values.isEmpty()) return 0f
+        val sorted = values.sortedArray()
+        val idx = (sorted.size * fraction).toInt().coerceIn(0, sorted.lastIndex)
+        return sorted[idx]
     }
 
     /**
@@ -133,8 +271,32 @@ object AudioEnhancer {
         }
     }
 
+    private fun estimateSnrGainDb(raw: FloatArray, denoised: FloatArray, frameLen: Int): Float {
+        val rawFrames = computeFrameRms(raw, frameLen)
+        val denFrames = computeFrameRms(denoised, frameLen)
+        if (rawFrames.isEmpty() || denFrames.isEmpty()) return 0f
+
+        val rawNoise = percentile(rawFrames, 0.15f).coerceAtLeast(1e-6f)
+        val rawPeak = percentile(rawFrames, 0.90f).coerceAtLeast(rawNoise)
+        val rawSnrDb = 20f * log10(rawPeak / rawNoise)
+
+        val denNoise = percentile(denFrames, 0.15f).coerceAtLeast(1e-6f)
+        val denPeak = percentile(denFrames, 0.90f).coerceAtLeast(denNoise)
+        val denSnrDb = 20f * log10(denPeak / denNoise)
+
+        val snrDelta = denSnrDb - rawSnrDb
+        val gainDb = if (snrDelta > 0.5f) {
+            snrDelta
+        } else {
+            val rawOverall = computeRms(raw).coerceAtLeast(1e-6f)
+            val denOverall = computeRms(denoised).coerceAtLeast(1e-6f)
+            min(20f * log10(rawNoise / denNoise), 20f * log10(rawOverall / denOverall) + 6f)
+        }
+        return if (gainDb.isFinite()) gainDb.coerceIn(0f, 45f) else 0f
+    }
+
     /**
-     * Soft noise gate with 1-frame lookahead, ~100ms hangover, and smooth sample-level envelope
+     * Soft noise gate with 1-frame lookahead, ~80 ms hangover, and smooth sample-level envelope
      * so quiet vocal onsets and unvoiced consonants are preserved cleanly.
      */
     private fun applySoftNoiseGate(
@@ -223,9 +385,10 @@ object AudioEnhancer {
         samples: FloatArray,
         frameLen: Int,
         noiseRms: Float,
-        config: AudioEnhanceConfig
+        boostLevel: VoiceBoostLevel
     ): FloatArray {
         val rms = computeFrameRms(samples, frameLen)
+        if (rms.isEmpty()) return samples
         val activeThreshold = max(noiseRms * 1.6f, 0.0012f)
         val activeValues = rms.filter { it >= activeThreshold }.sorted()
 
@@ -238,16 +401,16 @@ object AudioEnhancer {
 
         if (activeRms < 0.0003f) return samples
 
-        val (targetRms, maxGain, noiseCapTarget) = when (config.boostLevel) {
+        val (targetRms, maxGain, noiseCapTarget) = when (boostLevel) {
             VoiceBoostLevel.OFF -> return samples
-            VoiceBoostLevel.AUTO -> Triple(0.14f, 14.0f, 0.08f)
+            VoiceBoostLevel.AUTO -> Triple(TARGET_AUTO_RMS, 16.0f, 0.08f)
             VoiceBoostLevel.HIGH -> Triple(0.20f, 32.0f, 0.12f)
         }
 
         val desiredGain = (targetRms / activeRms).coerceIn(1.0f, maxGain)
 
-        // SNR safety guard: keep background hiss controlled without starving whispered speech
-        val residualNoise = noiseRms * if (config.noiseSuppression) GATE_FLOOR_GAIN else 1.0f
+        // SNR safety guard: noiseRms is already measured post-Stage-2, so use it directly without re-attenuating
+        val residualNoise = noiseRms
         val noiseSafeCap = if (residualNoise > 0.0004f) {
             (noiseCapTarget / residualNoise).coerceAtLeast(1.0f)
         } else {
