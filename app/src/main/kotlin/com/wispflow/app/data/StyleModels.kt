@@ -1,5 +1,7 @@
 package com.wispflow.app.data
 
+import androidx.annotation.StringRes
+import com.wispflow.app.R
 import com.wispflow.app.ai.CloudConfig
 import com.wispflow.app.ai.DictationMode
 import kotlinx.serialization.SerialName
@@ -32,31 +34,57 @@ enum class NoiseShieldMode {
 }
 
 @Serializable
-enum class CleanupStrength(val label: String, val description: String) {
-    LIGHT("Минимальная", "Убрать паразиты, повторы и оговорки"),
-    BALANCED("Средняя", "Сделать речь гладкой и естественной"),
-    STRONG("Сильная", "Собрать сумбур в чёткое сообщение")
+enum class CleanupStrength(
+    val label: String,
+    val description: String,
+    @StringRes val labelRes: Int,
+    @StringRes val descriptionRes: Int
+) {
+    LIGHT(
+        label = "Light",
+        description = "Remove filler words, stutters, and false starts",
+        labelRes = R.string.cleanup_light_label,
+        descriptionRes = R.string.cleanup_light_desc
+    ),
+    BALANCED(
+        label = "Balanced",
+        description = "Smooth phrasing while keeping your voice",
+        labelRes = R.string.cleanup_balanced_label,
+        descriptionRes = R.string.cleanup_balanced_desc
+    ),
+    STRONG(
+        label = "Strong",
+        description = "Turn rough speech into clear, structured text",
+        labelRes = R.string.cleanup_strong_label,
+        descriptionRes = R.string.cleanup_strong_desc
+    )
 }
 
 @Serializable
-enum class EmojiMode(val label: String) {
-    NONE("Нет"),
-    KEEP("Как в речи"),
-    BRACKETS("Скобки )"),
-    NATURAL("Уместно")
+enum class EmojiMode(
+    val label: String,
+    @StringRes val labelRes: Int
+) {
+    NONE("None", R.string.emoji_none_label),
+    KEEP("As spoken", R.string.emoji_keep_label),
+    BRACKETS("Brackets )", R.string.emoji_brackets_label),
+    NATURAL("Natural", R.string.emoji_natural_label)
 }
 
 @Serializable
 enum class BubbleTheme(val label: String) {
-    WISPR_LAVENDER("Светлая"),
-    FLOWBAR_DARK("Тёмная")
+    WISPR_LAVENDER("Light"),
+    FLOWBAR_DARK("Dark")
 }
 
 @Serializable
-enum class VoiceBoostLevel(val label: String) {
-    OFF("Выкл"),
-    AUTO("Авто"),
-    HIGH("Сильное")
+enum class VoiceBoostLevel(
+    val label: String,
+    @StringRes val labelRes: Int
+) {
+    OFF("Off", R.string.voice_boost_off),
+    AUTO("Auto", R.string.voice_boost_auto),
+    HIGH("High", R.string.voice_boost_high)
 }
 
 @Serializable
@@ -78,7 +106,37 @@ data class StyleProfile(
     val instruction: String,
     val isBuiltIn: Boolean = false,
     val usePersonalSamples: Boolean = false
-)
+) {
+    @StringRes
+    fun localizedNameRes(): Int? = when (id) {
+        DEFAULT_PERSONAL_PROFILE_ID -> R.string.style_profile_personal_name
+        DEFAULT_CASUAL_PROFILE_ID -> R.string.style_profile_casual_name
+        DEFAULT_WORK_PROFILE_ID -> R.string.style_profile_work_name
+        DEFAULT_CONCISE_PROFILE_ID -> R.string.style_profile_concise_name
+        DEFAULT_CLEAN_ONLY_PROFILE_ID -> R.string.style_profile_clean_name
+        else -> null
+    }
+
+    @StringRes
+    fun localizedShortNameRes(): Int? = when (id) {
+        DEFAULT_PERSONAL_PROFILE_ID -> R.string.style_profile_personal_short
+        DEFAULT_CASUAL_PROFILE_ID -> R.string.style_profile_casual_short
+        DEFAULT_WORK_PROFILE_ID -> R.string.style_profile_work_short
+        DEFAULT_CONCISE_PROFILE_ID -> R.string.style_profile_concise_short
+        DEFAULT_CLEAN_ONLY_PROFILE_ID -> R.string.style_profile_clean_short
+        else -> null
+    }
+
+    @StringRes
+    fun localizedDescriptionRes(): Int? = when (id) {
+        DEFAULT_PERSONAL_PROFILE_ID -> R.string.style_profile_personal_desc
+        DEFAULT_CASUAL_PROFILE_ID -> R.string.style_profile_casual_desc
+        DEFAULT_WORK_PROFILE_ID -> R.string.style_profile_work_desc
+        DEFAULT_CONCISE_PROFILE_ID -> R.string.style_profile_concise_desc
+        DEFAULT_CLEAN_ONLY_PROFILE_ID -> R.string.style_profile_clean_desc
+        else -> null
+    }
+}
 
 @Serializable
 data class DictationEntry(
@@ -148,46 +206,46 @@ const val DEFAULT_CLEAN_ONLY_PROFILE_ID = "clean_only"
 fun defaultProfiles(): List<StyleProfile> = listOf(
     StyleProfile(
         id = DEFAULT_PERSONAL_PROFILE_ID,
-        name = "Мой стиль",
-        shortName = "Мой",
-        description = "По твоим образцам и привычкам переписки",
-        instruction = "Перепиши в естественной манере автора по его образцам и привычкам, без официоза и шаблонов.",
+        name = "My Style",
+        shortName = "Mine",
+        description = "Matches your writing samples and chat habits",
+        instruction = "Rewrite in the author's natural tone based on their writing samples and habits, without stiff formality or clichés.",
         isBuiltIn = true,
         usePersonalSamples = true
     ),
     StyleProfile(
         id = DEFAULT_CASUAL_PROFILE_ID,
-        name = "Личный чат",
-        shortName = "Чат",
-        description = "Живое сообщение для мессенджеров",
-        instruction = "Оформи как живое разговорное сообщение для мессенджера, коротко и без канцеляризмов.",
+        name = "Personal Chat",
+        shortName = "Chat",
+        description = "Natural, conversational message for chats",
+        instruction = "Format as a natural, conversational chat message—brief, direct, and free of stiff corporate phrasing.",
         isBuiltIn = true,
         usePersonalSamples = false
     ),
     StyleProfile(
         id = DEFAULT_WORK_PROFILE_ID,
-        name = "Рабочий",
-        shortName = "Работа",
-        description = "Ясно и по делу для рабочих чатов",
-        instruction = "Оформи как аккуратное рабочее сообщение: убери сленг и воду, сохрани факты, сроки и числа, без выдуманных приветствий.",
+        name = "Work",
+        shortName = "Work",
+        description = "Clear and focused for team chats and email",
+        instruction = "Format as a clear, concise work message: remove slang and fluff, preserve facts, deadlines, and numbers, and do not invent greetings.",
         isBuiltIn = true,
         usePersonalSamples = false
     ),
     StyleProfile(
         id = DEFAULT_CONCISE_PROFILE_ID,
-        name = "Кратко",
-        shortName = "Кратко",
-        description = "Только суть в 1–2 фразах",
-        instruction = "Сожми до самой сути в 1–2 коротких предложениях без потери важных деталей и цифр.",
+        name = "Concise",
+        shortName = "Brief",
+        description = "Core point in 1–2 crisp sentences",
+        instruction = "Compress to the core point in 1–2 short sentences without losing key details or numbers.",
         isBuiltIn = true,
         usePersonalSamples = false
     ),
     StyleProfile(
         id = DEFAULT_CLEAN_ONLY_PROFILE_ID,
-        name = "Только очистка",
-        shortName = "Чистка",
-        description = "Убрать паразиты и оговорки без переписывания",
-        instruction = "Удали только паразиты, повторы, явные оговорки и поправь пунктуацию, не меняя формулировки.",
+        name = "Clean Only",
+        shortName = "Clean",
+        description = "Remove fillers and stutters without rewriting",
+        instruction = "Remove only filler words, repetitions, and obvious false starts, and fix punctuation without rephrasing.",
         isBuiltIn = true,
         usePersonalSamples = false
     )

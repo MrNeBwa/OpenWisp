@@ -1,0 +1,286 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App & System Services -->
+    <string name="app_name">OpenWisp</string>
+    <string name="tile_label">OpenWisp</string>
+    <string name="accessibility_service_label">OpenWisp — Auto-Einfügen</string>
+    <string name="accessibility_service_description">Ermöglicht es OpenWisp, diktierten Text direkt in das aktive Eingabefeld in Messengern und anderen Apps einzufügen. In lokalen Modi erfolgt die Verarbeitung vollständig auf dem Gerät.</string>
+
+    <!-- Foreground Notification & Quick Tile -->
+    <string name="notif_channel_name">OpenWisp Diktiertaste</string>
+    <string name="notif_overlay_title">OpenWisp ist aktiv</string>
+    <string name="notif_overlay_text">Tippe überall auf die schwebende Taste, um zu diktieren</string>
+    <string name="notif_action_dictate">Diktieren</string>
+    <string name="notif_action_open">App öffnen</string>
+    <string name="notif_action_stop">Beenden</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Start</string>
+    <string name="nav_style">Stil</string>
+    <string name="nav_models">Modelle</string>
+    <string name="nav_history">Verlauf</string>
+
+    <!-- Status -->
+    <string name="status_active">Aktiv</string>
+    <string name="status_off">Aus</string>
+    <string name="status_ready">Bereit</string>
+    <string name="status_recording">Hört zu…</string>
+    <string name="status_transcribing">Transkribiert…</string>
+    <string name="status_polishing">Wird überarbeitet…</string>
+    <string name="status_inserted">Eingefügt</string>
+    <string name="status_loading_model">Modell wird geladen…</string>
+
+    <!-- Home & Dictation Modes -->
+    <string name="section_dictation_mode">Diktiermodus</string>
+    <string name="mode_local_label">Lokal</string>
+    <string name="mode_local_desc">100 % offline auf dem Gerät (STT &amp; Textbearbeitung). Keine Netzwerkverbindungen.</string>
+    <string name="mode_live_label">Live</string>
+    <string name="mode_live_desc">Sofortige Echtzeit-Spracherkennung über das System.</string>
+    <string name="mode_cloud_label">Cloud</string>
+    <string name="mode_cloud_desc">Eigener API-Schlüssel (Groq, OpenAI oder eigener Endpunkt).</string>
+    <string name="live_polish_title">Live-Text lokal nachbearbeiten</string>
+    <string name="live_polish_sub">Überarbeitet Live-Diktate nach dem Stoppen mit dem lokalen Sprachmodell</string>
+
+    <!-- Hero & Test Dictation -->
+    <string name="btn_start_overlay">Schwebende Taste starten</string>
+    <string name="btn_stop_overlay">Schwebende Taste stoppen</string>
+    <string name="btn_dictate_here">Hier diktieren</string>
+    <string name="btn_stop_recording">Aufnahme stoppen</string>
+    <string name="test_field_label">Diktat testen</string>
+    <string name="test_field_placeholder">Tippen, um Diktat oder direktes Einfügen zu testen…</string>
+    <string name="label_raw_transcript">Rohtext</string>
+    <string name="label_polished_transcript">Überarbeitet</string>
+
+    <!-- Permissions & Accessibility -->
+    <string name="section_permissions">Berechtigungen &amp; Zugriff</string>
+    <string name="perm_mic_title">Mikrofon</string>
+    <string name="perm_mic_sub">Erforderlich für die Sprachaufnahme beim Diktieren</string>
+    <string name="perm_overlay_title">Über anderen Apps einblenden</string>
+    <string name="perm_overlay_sub">Erforderlich für die schwebende Diktiertaste</string>
+    <string name="perm_accessibility_title">Bedienungshilfe (Auto-Einfügen)</string>
+    <string name="perm_accessibility_sub">Optional — fügt Text direkt ins Feld ein, ohne manuelles Einsetzen</string>
+    <string name="perm_granted">Erteilt</string>
+    <string name="perm_enable">Aktivieren</string>
+    <string name="err_missing_permissions">OpenWisp benötigt Berechtigungen für Mikrofon und „Über anderen Apps einblenden“</string>
+    <string name="err_accessibility_disabled">Bedienungshilfe deaktiviert — Text in die Zwischenablage kopiert</string>
+
+    <!-- Language & German Formality -->
+    <string name="section_language">Sprache &amp; Anrede</string>
+    <string name="dictation_language_label">Diktiersprache</string>
+    <string name="lang_auto">Auto</string>
+    <string name="lang_en">English</string>
+    <string name="lang_de">Deutsch</string>
+    <string name="lang_ru">Русский</string>
+    <string name="lang_pl">Polski</string>
+    <string name="app_locale_label">App-Sprache</string>
+    <string name="locale_system">System</string>
+    <string name="locale_en">English</string>
+    <string name="locale_de">Deutsch</string>
+    <string name="german_formality_label">Anrede im Deutschen (du / Sie)</string>
+    <string name="german_formality_sub">Steuert die Anredeform bei deutschen Diktaten</string>
+    <string name="german_formality_auto">Auto</string>
+    <string name="german_formality_du">du (informell)</string>
+    <string name="german_formality_sie">Sie (formell)</string>
+
+    <!-- Themes & Appearance -->
+    <string name="section_themes">Design</string>
+    <string name="theme_label">Farbschema</string>
+    <string name="theme_obsidian">Obsidian</string>
+    <string name="theme_obsidian_desc">Mattes dunkles Tiefschwarz</string>
+    <string name="theme_paper">Paper</string>
+    <string name="theme_paper_desc">Warmes minimalistisches Hell</string>
+    <string name="theme_cobalt">Kobalt</string>
+    <string name="theme_cobalt_desc">Tiefes Schieferblau</string>
+    <string name="theme_sage">Salbei</string>
+    <string name="theme_sage_desc">Ruhiges botanisches Dunkelgrün</string>
+    <string name="theme_amber">Amber</string>
+    <string name="theme_amber_desc">Mattes Anthrazit &amp; Signalorange</string>
+    <string name="theme_dynamic">Dynamisch</string>
+    <string name="theme_dynamic_desc">Material-You-Hintergrundfarben</string>
+
+    <!-- Overlay Settings & Floating Card -->
+    <string name="section_overlay">Schwebende Taste</string>
+    <string name="overlay_scale_label">Tastengröße</string>
+    <string name="overlay_opacity_label">Deckkraft</string>
+    <string name="overlay_auto_shrink">Bei Inaktivität verkleinern</string>
+    <string name="overlay_auto_shrink_sub">Schrumpft nach 6 Sekunden zu einem dezenten Punkt am Rand</string>
+    <string name="overlay_only_text_fields">Nur in Textfeldern anzeigen</string>
+    <string name="overlay_only_text_fields_sub">Blendet die Taste aus, wenn kein Eingabefeld aktiv ist</string>
+    <string name="overlay_auto_copy">Automatisch kopieren</string>
+    <string name="overlay_auto_insert">Automatisch ins aktive Feld einfügen</string>
+    <string name="overlay_setup_needed">Lade ein Sprachmodell herunter, um zu starten</string>
+    <string name="overlay_open_models">Modelle öffnen</string>
+
+    <!-- Audio Shield, Voice Boost & Voiceprint -->
+    <string name="section_audio_shield">Audio-Schutz &amp; Stimme</string>
+    <string name="noise_shield_label">Neuronaler Rauschfilter</string>
+    <string name="noise_shield_off">Aus</string>
+    <string name="noise_shield_off_desc">Rohes Mikrofonsignal nur mit leichtem Hochpassfilter</string>
+    <string name="noise_shield_balanced">Ausgewogen</string>
+    <string name="noise_shield_balanced_desc">GTCRN-Entrauschung — klare Sprache bei minimaler Latenz</string>
+    <string name="noise_shield_subway">U-Bahn</string>
+    <string name="noise_shield_subway_desc">DPDFNet-2 starke Unterdrückung für Bahn, Wind und Verkehr</string>
+    <string name="noise_shield_crowd">Stimmen-Fokus</string>
+    <string name="noise_shield_crowd_desc">Isoliert dein Stimmprofil und dämpft fremde Stimmen im Hintergrund</string>
+    <string name="voice_boost_label">Stimmverstärkung</string>
+    <string name="voice_boost_off">Aus</string>
+    <string name="voice_boost_auto">Auto</string>
+    <string name="voice_boost_high">Stark</string>
+    <string name="hw_noise_suppression_label">Hardware-Rauschunterdrückung</string>
+    <string name="voiceprint_title">Stimmprofil einrichten</string>
+    <string name="voiceprint_enrolled">Eingerichtet — bereit für Stimmen-Fokus</string>
+    <string name="voiceprint_not_enrolled">Noch nicht eingerichtet</string>
+    <string name="voiceprint_sub">Nimm 3–5 Sekunden in ruhiger Umgebung auf, damit der Stimmen-Fokus deine Stimme erkennt</string>
+    <string name="voiceprint_record">Stimmprofil aufnehmen</string>
+    <string name="voiceprint_rerecord">Neu aufnehmen</string>
+    <string name="voiceprint_clear">Löschen</string>
+    <string name="voiceprint_recording">Sprich einige Sekunden lang ganz natürlich…</string>
+
+    <!-- Cloud BYOK -->
+    <string name="section_cloud_byok">Cloud BYOK</string>
+    <string name="cloud_stt_provider_label">Spracherkennung (STT)</string>
+    <string name="cloud_llm_provider_label">Textbearbeitung (LLM)</string>
+    <string name="cloud_provider_groq">Groq</string>
+    <string name="cloud_provider_openai">OpenAI</string>
+    <string name="cloud_provider_custom">Eigene URL</string>
+    <string name="cloud_provider_local">Lokal nutzen</string>
+    <string name="cloud_provider_off">Nur Regeln</string>
+    <string name="cloud_api_key_label">API-Schlüssel</string>
+    <string name="cloud_api_key_placeholder">Wird nur lokal und geschützt gespeichert</string>
+    <string name="cloud_base_url_label">Basis-URL</string>
+    <string name="cloud_model_label">Modell-ID</string>
+    <string name="cloud_auto_fallback">Offline-Fallback bei Fehler</string>
+    <string name="cloud_auto_fallback_sub">Wechselt bei Fehlern oder ohne Netz automatisch zu lokalen Modellen</string>
+    <string name="cloud_test_btn">Verbindung prüfen</string>
+
+    <!-- Style Screen -->
+    <string name="style_title">Stil</string>
+    <string name="style_add_mode">Modus</string>
+    <string name="style_modes_section">Schreibmodi</string>
+    <string name="style_system_instructions">Systemanweisungen</string>
+    <string name="style_instructions_default">Standard</string>
+    <string name="style_instructions_count">%1$d Regeln</string>
+    <string name="style_instructions_placeholder">Eigene Regeln für das Sprachmodell…</string>
+    <string name="style_prompt_show">Finalen Prompt anzeigen</string>
+    <string name="style_prompt_hide">Finalen Prompt ausblenden</string>
+    <string name="style_samples_title">Schreibproben</string>
+    <string name="style_samples_empty">Leer</string>
+    <string name="style_samples_placeholder">3–10 eigene Nachrichten zeilenweise einfügen…</string>
+    <string name="style_samples_add">Hinzufügen</string>
+    <string name="style_samples_analyze">Stil analysieren</string>
+    <string name="style_habits_title">Formatierung &amp; Bereinigung</string>
+    <string name="style_lowercase_start">Kleinschreibung am Satzanfang</string>
+    <string name="style_omit_period">Punkt am Satzende weglassen</string>
+    <string name="style_keep_slang">Umgangssprache beibehalten</string>
+    <string name="style_cleanup_strength">Bereinigungsstärke</string>
+    <string name="style_emoji_mode">Emoji-Stil</string>
+    <string name="style_personal_notes">Persönliche Hinweise</string>
+    <string name="style_personal_notes_placeholder">Zusätzliche Stilhinweise (z. B. direkt, ohne Floskeln)…</string>
+    <string name="style_dictionary_title">Eigenes Wörterbuch</string>
+    <string name="style_dictionary_placeholder">Namen, Kürzel, Fachbegriffe (kommagetrennt)…</string>
+    <string name="style_dialog_new_mode">Neuer Modus</string>
+    <string name="style_dialog_name">Name</string>
+    <string name="style_dialog_short_name">Kurzname</string>
+    <string name="style_dialog_instruction">Anweisung</string>
+    <string name="style_dialog_use_samples">Eigene Proben &amp; Gewohnheiten anwenden</string>
+
+    <!-- Built-in Style Profiles -->
+    <string name="style_profile_personal_name">Mein Stil</string>
+    <string name="style_profile_personal_short">Ich</string>
+    <string name="style_profile_personal_desc">Passt sich deinen Schreibproben und Gewohnheiten an</string>
+    <string name="style_profile_casual_name">Privater Chat</string>
+    <string name="style_profile_casual_short">Chat</string>
+    <string name="style_profile_casual_desc">Lockerer, natürlicher Ton für Messenger</string>
+    <string name="style_profile_work_name">Arbeit</string>
+    <string name="style_profile_work_short">Arbeit</string>
+    <string name="style_profile_work_desc">Klar und sachlich für Team-Chats und E-Mails</string>
+    <string name="style_profile_concise_name">Kurz</string>
+    <string name="style_profile_concise_short">Kurz</string>
+    <string name="style_profile_concise_desc">Das Wichtigste in 1–2 knappen Sätzen</string>
+    <string name="style_profile_clean_name">Nur bereinigen</string>
+    <string name="style_profile_clean_short">Bereinigen</string>
+    <string name="style_profile_clean_desc">Entfernt Füllwörter und Stottern ohne Umformulierung</string>
+
+    <!-- Instruction Presets -->
+    <string name="preset_numbers_label">Zahlen als Ziffern</string>
+    <string name="preset_lists_label">Nummerierte Listen</string>
+    <string name="preset_terms_label">Fachbegriffe behalten</string>
+    <string name="preset_informal_label">Ohne Floskeln</string>
+    <string name="preset_paragraphs_label">Absätze gliedern</string>
+
+    <!-- Cleanup Strength & Emoji Modes -->
+    <string name="cleanup_light_label">Leicht</string>
+    <string name="cleanup_light_desc">Füllwörter, Stottern und Versprecher entfernen</string>
+    <string name="cleanup_balanced_label">Ausgewogen</string>
+    <string name="cleanup_balanced_desc">Flüssigere Formulierungen im eigenen Ton</string>
+    <string name="cleanup_strong_label">Stark</string>
+    <string name="cleanup_strong_desc">Rohe Sprache in klaren, strukturierten Text verwandeln</string>
+    <string name="emoji_none_label">Keine</string>
+    <string name="emoji_keep_label">Wie gesprochen</string>
+    <string name="emoji_brackets_label">Klammern )</string>
+    <string name="emoji_natural_label">Natürlich</string>
+
+    <!-- Style Analysis Summary -->
+    <string name="style_analysis_need_samples">Füge mindestens 3 eigene Nachrichten hinzu, um deinen Stil zu analysieren</string>
+    <string name="style_analysis_lowercase_pct">Beginnt Nachrichten kleingeschrieben (%1$d%%)</string>
+    <string name="style_analysis_capitalized">Beginnt Nachrichten großgeschrieben</string>
+    <string name="style_analysis_omit_period">Meist ohne Punkt am Satzende</string>
+    <string name="style_analysis_keep_period">Setzt einen Punkt am Satzende</string>
+    <string name="style_analysis_length_short">Kurze, prägnante Nachrichten (~%1$d Wörter)</string>
+    <string name="style_analysis_length_medium">Mittellange Sätze (~%1$d Wörter)</string>
+    <string name="style_analysis_length_long">Ausführlicher Schreibstil (~%1$d Wörter)</string>
+    <string name="style_analysis_emoji_brackets">Nutzt Klammern ) als Emoticons im Chat</string>
+    <string name="style_analysis_emoji_natural">Verwendet gelegentlich Emojis</string>
+    <string name="style_analysis_emoji_none">Schreibt ohne zusätzliche Emojis</string>
+
+    <!-- Models Screen -->
+    <string name="models_title">Modelle</string>
+    <string name="models_stt_section">Spracherkennung (STT)</string>
+    <string name="models_llm_section">Textbearbeitung (LLM)</string>
+    <string name="models_denoiser_section">Neuronaler Audio-Schutz</string>
+    <string name="models_custom_stt">Eigene Datei</string>
+    <string name="models_custom_llm">Eigene GGUF</string>
+    <string name="models_custom_file_label">Datei: %1$s</string>
+    <string name="models_badge_recommended">Empfohlen</string>
+    <string name="models_status_downloaded">Geladen</string>
+    <string name="models_status_active">Aktiv</string>
+    <string name="models_btn_download">Laden</string>
+    <string name="models_btn_select">Wählen</string>
+    <string name="models_btn_cancel">Abbrechen</string>
+    <string name="models_btn_delete">Löschen</string>
+    <string name="models_runtime_section">Engine &amp; Speicher</string>
+    <string name="models_use_llm">KI-Textbereinigung</string>
+    <string name="models_use_llm_sub">Deaktivieren für reine regelbasierte Bereinigung</string>
+    <string name="models_keep_ram">Modelle im RAM behalten</string>
+    <string name="models_keep_ram_sub">Sofort startklar, verbraucht mehr Arbeitsspeicher</string>
+    <string name="models_cpu_threads">CPU-Threads: %1$d</string>
+    <string name="models_dynamic_ctx">Dynamischer Audio-Kontext</string>
+    <string name="models_preload">In RAM vorladen</string>
+    <string name="models_unload">Entladen</string>
+
+    <!-- History Screen -->
+    <string name="history_title">Verlauf</string>
+    <string name="history_empty">Noch keine Diktate vorhanden</string>
+    <string name="history_duration_sec">%1$.1f s</string>
+    <string name="history_show_raw">Rohtext anzeigen</string>
+    <string name="history_hide_raw">Rohtext ausblenden</string>
+
+    <!-- Common Actions & Toasts -->
+    <string name="action_save">Speichern</string>
+    <string name="action_cancel">Abbrechen</string>
+    <string name="action_copy">Kopieren</string>
+    <string name="action_insert">Einfügen</string>
+    <string name="action_delete">Löschen</string>
+    <string name="action_close">Schließen</string>
+    <string name="action_save_to_style">Zum Stil speichern</string>
+    <string name="toast_copied">In die Zwischenablage kopiert</string>
+    <string name="toast_saved_to_style">Zu den Schreibproben hinzugefügt</string>
+    <string name="toast_models_unloaded">Speicher freigegeben</string>
+    <string name="toast_model_downloaded">Modell „%1$s“ heruntergeladen</string>
+    <string name="toast_model_deleted">Modelldateien gelöscht</string>
+    <string name="toast_mode_added">Modus „%1$s“ hinzugefügt</string>
+    <string name="toast_samples_added">%1$d Proben hinzugefügt</string>
+    <string name="toast_style_updated">Stilgewohnheiten anhand der Proben aktualisiert</string>
+    <string name="toast_voiceprint_saved">Stimmprofil gespeichert</string>
+    <string name="toast_voiceprint_cleared">Stimmprofil entfernt</string>
+</resources>

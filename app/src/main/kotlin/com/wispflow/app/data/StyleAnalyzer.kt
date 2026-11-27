@@ -1,22 +1,57 @@
 package com.wispflow.app.data
 
+import androidx.annotation.StringRes
+import com.wispflow.app.R
+
+data class StyleAnalysisItem(
+    @StringRes val textRes: Int,
+    val intArg: Int? = null
+)
+
 data class StyleAnalysisSummary(
     val detectedTraits: StyleTraits,
-    val summaryLines: List<String>
+    val summaryLines: List<String>,
+    val summaryItems: List<StyleAnalysisItem> = emptyList()
 )
 
 object StyleAnalyzer {
     private val emojiRegex = Regex("[\\p{So}\\p{Cn}]")
     private val bracketSmileRegex = Regex("\\)+|\\(+|:\\)|:\\(")
-    private val casualMarkers = listOf(
-        "ок", "норм", "го", "ща", "щас", "че", "чё", "короч", "кста", "бро",
-        "лол", "кек", "прив", "даров", "лан", "ладно", "круто", "фигн", "типа", "прикол"
+    private val wordRegex = Regex("[\\p{L}\\p{N}]+")
+
+    private val casualExactWords = setOf(
+        // English
+        "ok", "okay", "lol", "omg", "btw", "idk", "tbh", "brb", "gonna", "wanna",
+        "gotta", "kinda", "sorta", "yeah", "yep", "nah", "hey", "bro", "dude",
+        "cool", "chill", "ngl", "thx", "pls", "haha",
+        // German
+        "klar", "krass", "egal", "jo", "moin", "servus", "tschüss", "tschau", "ey",
+        "alter", "digga", "mega", "chillig", "bissl", "bisschen", "quasi", "halt",
+        "oki", "na", "gerne",
+        // Russian
+        "ок", "окей", "го", "ща", "щас", "че", "чё", "бро", "лол", "кек",
+        "даров", "лан", "ладно", "круто", "типа"
     )
+
+    private val casualPrefixes = listOf(
+        "норм", "короч", "кста", "прив", "фигн", "прикол"
+    )
+
+    private fun containsCasualMarker(msgLower: String): Boolean {
+        return wordRegex.findAll(msgLower).any { match ->
+            val word = match.value
+            word in casualExactWords || casualPrefixes.any { word.startsWith(it) }
+        }
+    }
 
     fun analyzeSamples(samples: List<String>, base: StyleTraits): StyleAnalysisSummary {
         val cleaned = samples.map { it.trim() }.filter { it.length >= 3 }
         if (cleaned.isEmpty()) {
-            return StyleAnalysisSummary(base, listOf("Добавь хотя бы 3 своих сообщения для анализа стиля"))
+            return StyleAnalysisSummary(
+                detectedTraits = base,
+                summaryLines = listOf("Add at least 3 of your own messages to analyze your style"),
+                summaryItems = listOf(StyleAnalysisItem(R.string.style_analysis_need_samples))
+            )
         }
 
         var lowercaseStarts = 0
@@ -42,8 +77,7 @@ object StyleAnalyzer {
             if (emojiRegex.containsMatchIn(msg)) {
                 hasEmoji++
             }
-            val lower = msg.lowercase()
-            if (casualMarkers.any { lower.contains(it) }) {
+            if (containsCasualMarker(msg.lowercase())) {
                 hasCasual++
             }
             totalWords += msg.split(Regex("\\s+")).count { it.isNotBlank() }
@@ -53,6 +87,8 @@ object StyleAnalyzer {
         val lowercaseRatio = if (letterStarts > 0) lowercaseStarts.toFloat() / letterStarts else 0f
         val periodRatio = endsWithPeriod / n
         val avgWords = totalWords / n
+        val lowercasePct = (lowercaseRatio * 100).toInt()
+        val avgWordsRounded = avgWords.toInt()
 
         val preferLowercase = lowercaseRatio >= 0.5f
         val omitPeriod = periodRatio < 0.45f
@@ -65,24 +101,53 @@ object StyleAnalyzer {
 
         val lines = buildList {
             add(
-                if (preferLowercase) "Пишешь с маленькой буквы (${(lowercaseRatio * 100).toInt()}% сообщений)"
-                else "Пишешь с заглавной буквы"
+                if (preferLowercase) {
+                    "Starts messages lowercase ($lowercasePct% of messages)"
+                } else {
+                    "Starts messages capitalized"
+                }
             )
             add(
-                if (omitPeriod) "Обычно без точки в конце сообщения"
-                else "Ставишь точку в конце предложений"
+                if (omitPeriod) "Usually omits trailing period"
+                else "Uses trailing periods"
             )
             add(
                 when {
-                    avgWords <= 8f -> "Короткие, ёмкие сообщения (~${avgWords.toInt()} слов)"
-                    avgWords <= 18f -> "Средняя длина фраз (~${avgWords.toInt()} слов)"
-                    else -> "Развёрнутый стиль (~${avgWords.toInt()} слов)"
+                    avgWords <= 8f -> "Short, concise messages (~$avgWordsRounded words)"
+                    avgWords <= 18f -> "Medium-length phrases (~$avgWordsRounded words)"
+                    else -> "Detailed style (~$avgWordsRounded words)"
                 }
             )
             when (emojiMode) {
-                EmojiMode.BRACKETS -> add("Используешь скобочки ) в переписке")
-                EmojiMode.NATURAL -> add("Иногда добавляешь эмодзи")
-                else -> add("Пишешь без лишних эмодзи")
+                EmojiMode.BRACKETS -> add("Uses bracket emoticons ) in chat")
+                EmojiMode.NATURAL -> add("Occasionally adds emoji")
+                else -> add("Writes without extra emoji")
+            }
+        }
+
+        val items = buildList {
+            add(
+                if (preferLowercase) {
+                    StyleAnalysisItem(R.string.style_analysis_lowercase_pct, lowercasePct)
+                } else {
+                    StyleAnalysisItem(R.string.style_analysis_capitalized)
+                }
+            )
+            add(
+                if (omitPeriod) StyleAnalysisItem(R.string.style_analysis_omit_period)
+                else StyleAnalysisItem(R.string.style_analysis_keep_period)
+            )
+            add(
+                when {
+                    avgWords <= 8f -> StyleAnalysisItem(R.string.style_analysis_length_short, avgWordsRounded)
+                    avgWords <= 18f -> StyleAnalysisItem(R.string.style_analysis_length_medium, avgWordsRounded)
+                    else -> StyleAnalysisItem(R.string.style_analysis_length_long, avgWordsRounded)
+                }
+            )
+            when (emojiMode) {
+                EmojiMode.BRACKETS -> add(StyleAnalysisItem(R.string.style_analysis_emoji_brackets))
+                EmojiMode.NATURAL -> add(StyleAnalysisItem(R.string.style_analysis_emoji_natural))
+                else -> add(StyleAnalysisItem(R.string.style_analysis_emoji_none))
             }
         }
 
@@ -93,7 +158,7 @@ object StyleAnalyzer {
             emojiMode = emojiMode
         )
 
-        return StyleAnalysisSummary(updated, lines)
+        return StyleAnalysisSummary(updated, lines, items)
     }
 
     fun splitPastedMessages(rawBlock: String): List<String> {
