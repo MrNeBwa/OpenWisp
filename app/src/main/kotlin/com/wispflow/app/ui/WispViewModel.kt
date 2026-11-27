@@ -5,19 +5,35 @@ import android.app.Application
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.wispflow.app.R
 import com.wispflow.app.WispApplication
+import com.wispflow.app.ai.CloudLlmProvider
+import com.wispflow.app.ai.CloudSttProvider
+import com.wispflow.app.ai.DictationMode
 import com.wispflow.app.ai.DownloadTaskState
 import com.wispflow.app.ai.PipelineState
+import com.wispflow.app.ai.cloud.OpenAiCompatibleClient
+import com.wispflow.app.audio.AudioDiagnostics
+import com.wispflow.app.audio.EffectiveDenoiserPlan
+import com.wispflow.app.audio.SherpaSpeechDenoiser
+import com.wispflow.app.audio.VoiceEnrollmentState
+import com.wispflow.app.audio.VoiceRecorder
 import com.wispflow.app.data.AppSettings
-import com.wispflow.app.data.BubbleTheme
+import com.wispflow.app.data.AppThemeId
 import com.wispflow.app.data.CleanupStrength
+import com.wispflow.app.data.DenoiserEngineKind
+import com.wispflow.app.data.DeviceProfile
 import com.wispflow.app.data.EmojiMode
+import com.wispflow.app.data.GermanFormality
 import com.wispflow.app.data.LocalModelSpec
+import com.wispflow.app.data.LocaleHelper
 import com.wispflow.app.data.ModelCatalog
 import com.wispflow.app.data.ModelKind
+import com.wispflow.app.data.NoiseShieldMode
 import com.wispflow.app.data.StyleAnalysisSummary
 import com.wispflow.app.data.StyleAnalyzer
 import com.wispflow.app.data.StyleProfile
@@ -30,6 +46,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class PermissionStatus(
@@ -38,20 +55,49 @@ data class PermissionStatus(
     val hasAccessibility: Boolean = false
 )
 
+enum class AudioPreviewSource {
+    NONE,
+    RAW,
+    CLEAN,
+    VOICEPRINT
+}
+
+data class CloudTestStatus(
+    val isTesting: Boolean = false,
+    val success: Boolean? = null,
+    val message: String? = null
+)
+
 class WispViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as WispApplication
     private val repo = app.settingsRepository
     private val downloader = app.modelDownloader
+    private val audioPreview = app.audioPreviewPlayer
+    private val voiceEnrollment = app.voiceEnrollmentManager
+
     val pipeline = app.pipeline
+    val deviceProfile: DeviceProfile = app.deviceProfile
 
     val settings: StateFlow<AppSettings> = repo.settings
     val pipelineState: StateFlow<PipelineState> = pipeline.state
+    val spectrumBands: StateFlow<FloatArray> = pipeline.spectrumBands
+    val lastAudioPair: StateFlow<Pair<FloatArray, FloatArray>?> = pipeline.lastAudioPair
+    val lastDiagnostics: StateFlow<AudioDiagnostics?> = pipeline.lastDiagnostics
+
     val downloads: StateFlow<Map<String, DownloadTaskState>> = downloader.downloads
     val isOverlayRunning: StateFlow<Boolean> = OverlayService.isRunning
     val sttLoadedName: StateFlow<String?> = pipeline.sttLoadedName
     val sttBackend: StateFlow<String> = pipeline.sttBackend
     val llmLoadedName: StateFlow<String?> = pipeline.llmLoadedName
     val llmBackend: StateFlow<String> = pipeline.llmBackend
+
+    val voiceEnrollmentState: StateFlow<VoiceEnrollmentState> = voiceEnrollment.state
+    val voiceEnrollmentElapsedMs: StateFlow<Long> = voiceEnrollment.elapsedMs
+    val voiceEnrollmentSpectrum: StateFlow<FloatArray> = voiceEnrollment.spectrumBands
+    val isAudioPlaying: StateFlow<Boolean> = audioPreview.isPlaying
+
+    private val _activePreviewSource = MutableStateFlow(AudioPreviewSource.NONE)
+    val activePreviewSource: StateFlow<AudioPreviewSource> = _activePreviewSource.asStateFlow()
 
     private val _permissions = MutableStateFlow(readPermissions())
     val permissions: StateFlow<PermissionStatus> = _permissions.asStateFlow()
@@ -62,12 +108,44 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
     private val _lastAnalysis = MutableStateFlow<StyleAnalysisSummary?>(null)
     val lastAnalysis: StateFlow<StyleAnalysisSummary?> = _lastAnalysis.asStateFlow()
 
+    private val _cloudSttApiKey = MutableStateFlow(repo.getCloudSttApiKey())
+    val cloudSttApiKey: StateFlow<String> = _cloudSttApiKey.asStateFlow()
+
+    private val _cloudLlmApiKey = MutableStateFlow(repo.getCloudLlmApiKey())
+    val cloudLlmApiKey: StateFlow<String> = _cloudLlmApiKey.asStateFlow()
+
+    private val _cloudTestStatus = MutableStateFlow(CloudTestStatus())
+    val cloudTestStatus: StateFlow<CloudTestStatus> = _cloudTestStatus.asStateFlow()
+
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
+    init {
+        viewModelScope.launch {
+            audioPreview.isPlaying.collect { playing ->
+                if (!playing) {
+                    _activePreviewSource.value = AudioPreviewSource.NONE
+                }
+            }
+        }
+    }
+
+    private fun str(@StringRes id: Int, vararg args: Any): String {
+        val localized = LocaleHelper.localizedContext(app, repo.current.appLocale)
+        return if (args.isEmpty()) localized.getString(id) else localized.getString(id, *args)
+    }
+
     fun refreshPermissions() {
         _permissions.value = readPermissions()
-        _modelsRefreshTick.value++
+        _modelsRefreshTick.update { it + 1 }
+    }
+
+    fun syncSystemLocaleIfNeeded() {
+        val sysLocale = LocaleHelper.readSystemPerAppLocale(app) ?: return
+        if (sysLocale != repo.current.appLocale) {
+            repo.update { it.copy(appLocale = sysLocale) }
+            LocaleHelper.saveLocale(app, sysLocale)
+        }
     }
 
     private fun readPermissions(): PermissionStatus {
@@ -87,10 +165,133 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
         } else if (OverlayService.hasRequiredPermissions(app)) {
             OverlayService.start(app)
         } else {
-            notify("Нужны разрешения на микрофон и показ поверх окон")
+            notify(str(R.string.err_missing_permissions))
         }
     }
 
+    // Theme & Locale
+    fun updateAppTheme(theme: AppThemeId) {
+        repo.update { it.copy(appTheme = theme) }
+    }
+
+    fun updateAppLocale(localeCode: String) {
+        val normalized = LocaleHelper.normalizeLocaleCode(localeCode)
+        repo.update { it.copy(appLocale = normalized) }
+        LocaleHelper.saveLocale(app, normalized)
+    }
+
+    fun updateLanguage(lang: String) {
+        repo.update { it.copy(language = lang) }
+    }
+
+    fun updateGermanFormality(formality: GermanFormality) {
+        repo.update { it.copy(germanFormality = formality) }
+        pipeline.refreshPromptCacheIfLoaded()
+    }
+
+    // Dictation Mode & Audio Shield
+    fun updateDictationMode(mode: DictationMode) {
+        repo.update { it.copy(dictationMode = mode) }
+        if (pipeline.state.value is PipelineState.SetupRequired) {
+            pipeline.dismissResult()
+        }
+    }
+
+    fun updateLivePolishWithLocalLlm(enabled: Boolean) {
+        repo.update { it.copy(livePolishWithLocalLlm = enabled) }
+    }
+
+    fun updateNoiseShieldMode(mode: NoiseShieldMode) {
+        repo.update {
+            it.copy(
+                noiseShieldMode = mode,
+                noiseSuppression = if (mode != NoiseShieldMode.OFF) true else it.noiseSuppression
+            )
+        }
+    }
+
+    fun updateNoiseSuppression(enabled: Boolean) {
+        repo.update { it.copy(noiseSuppression = enabled) }
+    }
+
+    fun updateVoiceBoostLevel(level: VoiceBoostLevel) {
+        repo.update { it.copy(voiceBoostLevel = level) }
+    }
+
+    fun resolveDenoiserPlan(currentSettings: AppSettings): EffectiveDenoiserPlan {
+        return SherpaSpeechDenoiser.resolvePlan(
+            context = app,
+            requestedMode = currentSettings.noiseShieldMode,
+            selectedDenoiserModelId = currentSettings.selectedDenoiserModelId
+        )
+    }
+
+    // A/B Raw vs Clean Audio Preview
+    fun playLastRawAudio() {
+        if (_activePreviewSource.value == AudioPreviewSource.RAW && audioPreview.isPlaying.value) {
+            stopAudioPreview()
+            return
+        }
+        val pair = lastAudioPair.value ?: return
+        if (pair.first.isEmpty()) return
+        _activePreviewSource.value = AudioPreviewSource.RAW
+        audioPreview.playPcm(pair.first, VoiceRecorder.SAMPLE_RATE)
+    }
+
+    fun playLastCleanAudio() {
+        if (_activePreviewSource.value == AudioPreviewSource.CLEAN && audioPreview.isPlaying.value) {
+            stopAudioPreview()
+            return
+        }
+        val pair = lastAudioPair.value ?: return
+        if (pair.second.isEmpty()) return
+        _activePreviewSource.value = AudioPreviewSource.CLEAN
+        audioPreview.playPcm(pair.second, VoiceRecorder.SAMPLE_RATE)
+    }
+
+    fun stopAudioPreview() {
+        audioPreview.stop()
+        _activePreviewSource.value = AudioPreviewSource.NONE
+    }
+
+    // Voiceprint Enrollment
+    fun startVoiceEnrollment() {
+        if (pipeline.state.value is PipelineState.Recording) {
+            pipeline.cancel()
+        }
+        stopAudioPreview()
+        voiceEnrollment.startEnrollment()
+    }
+
+    fun stopAndSaveVoiceEnrollment() {
+        val saved = voiceEnrollment.stopAndSaveEnrollment()
+        if (saved) {
+            _modelsRefreshTick.update { it + 1 }
+            notify(str(R.string.toast_voiceprint_saved))
+        }
+    }
+
+    fun cancelVoiceEnrollment() {
+        voiceEnrollment.cancelEnrollment()
+    }
+
+    fun clearVoiceEnrollment() {
+        stopAudioPreview()
+        voiceEnrollment.clearEnrollment()
+        _modelsRefreshTick.update { it + 1 }
+        notify(str(R.string.toast_voiceprint_cleared))
+    }
+
+    fun togglePlayVoiceprint() {
+        if (_activePreviewSource.value == AudioPreviewSource.VOICEPRINT && audioPreview.isPlaying.value) {
+            stopAudioPreview()
+            return
+        }
+        _activePreviewSource.value = AudioPreviewSource.VOICEPRINT
+        voiceEnrollment.playEnrolledSample()
+    }
+
+    // Style & Profiles
     fun selectProfile(profileId: String) {
         repo.update { it.copy(activeProfileId = profileId) }
         pipeline.refreshPromptCacheIfLoaded()
@@ -102,7 +303,7 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
         if (trimmedName.isEmpty() || trimmedInst.isEmpty()) return
         val profile = StyleProfile(
             name = trimmedName,
-            shortName = shortName.trim().ifEmpty { trimmedName.take(8) },
+            shortName = shortName.trim().ifEmpty { trimmedName.take(7) },
             description = trimmedInst.take(90),
             instruction = trimmedInst,
             isBuiltIn = false,
@@ -114,7 +315,8 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
                 activeProfileId = profile.id
             )
         }
-        notify("Режим «${profile.name}» добавлен")
+        pipeline.refreshPromptCacheIfLoaded()
+        notify(str(R.string.toast_mode_added, profile.name))
     }
 
     fun deleteProfile(profileId: String) {
@@ -130,14 +332,14 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
     fun addSamplesFromText(rawText: String) {
         val parsed = StyleAnalyzer.splitPastedMessages(rawText)
         if (parsed.isEmpty()) {
-            notify("Добавь хотя бы одну фразу от 4 символов")
+            notify(str(R.string.style_add_sample_hint))
             return
         }
         repo.update { s ->
             val merged = (parsed + s.personalSamples).distinctBy { it.lowercase() }.take(30)
             s.copy(personalSamples = merged)
         }
-        notify("Добавлено образцов: ${parsed.size}")
+        notify(str(R.string.toast_samples_added, parsed.size))
     }
 
     fun removeSample(sample: String) {
@@ -150,9 +352,9 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
         _lastAnalysis.value = summary
         if (s.personalSamples.isNotEmpty()) {
             repo.update { it.copy(styleTraits = summary.detectedTraits) }
-            notify("Привычки обновлены по образцам")
+            notify(str(R.string.toast_style_updated))
         } else {
-            notify("Сначала добавь 3–5 своих сообщений")
+            notify(str(R.string.style_need_samples_toast))
         }
     }
 
@@ -213,11 +415,38 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
         repo.update { s -> s.copy(dictionary = s.dictionary.filterNot { it == term }) }
     }
 
+    // Models & Recommended Pack
     fun downloadModel(spec: LocalModelSpec) {
         downloader.startDownload(spec) {
-            _modelsRefreshTick.value++
-            selectModel(spec)
-            notify("Модель «${spec.name}» загружена")
+            _modelsRefreshTick.update { it + 1 }
+            when (spec.kind) {
+                ModelKind.STT, ModelKind.LLM -> selectModel(spec)
+                ModelKind.DENOISER -> {
+                    if (spec.denoiserEngine == DenoiserEngineKind.DPDFNET) {
+                        repo.update { it.copy(selectedDenoiserModelId = spec.id) }
+                    }
+                }
+            }
+            if (spec.kind == ModelKind.STT && pipeline.state.value is PipelineState.SetupRequired) {
+                pipeline.dismissResult()
+            }
+            notify(str(R.string.toast_model_downloaded, spec.name))
+        }
+    }
+
+    fun downloadModelById(modelId: String) {
+        val spec = ModelCatalog.findById(modelId) ?: return
+        downloadModel(spec)
+    }
+
+    fun downloadRecommendedPack() {
+        val sttSpec = ModelCatalog.findById(deviceProfile.recommendedSttId)
+        val llmSpec = ModelCatalog.findById(deviceProfile.recommendedLlmId)
+        if (sttSpec != null && !isModelDownloaded(sttSpec)) {
+            downloadModel(sttSpec)
+        }
+        if (llmSpec != null && !isModelDownloaded(llmSpec)) {
+            downloadModel(llmSpec)
         }
     }
 
@@ -227,8 +456,8 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteModel(spec: LocalModelSpec) {
         downloader.deleteModel(spec)
-        _modelsRefreshTick.value++
-        notify("Файл модели удалён")
+        _modelsRefreshTick.update { it + 1 }
+        notify(str(R.string.toast_model_deleted))
     }
 
     fun selectModel(spec: LocalModelSpec) {
@@ -236,17 +465,28 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
             when (spec.kind) {
                 ModelKind.STT -> s.copy(selectedSttModelId = spec.id, customSttPath = null)
                 ModelKind.LLM -> s.copy(selectedLlmModelId = spec.id, customLlmPath = null)
-                ModelKind.DENOISER -> s
+                ModelKind.DENOISER -> when (spec.denoiserEngine) {
+                    DenoiserEngineKind.DPDFNET -> s.copy(
+                        selectedDenoiserModelId = spec.id,
+                        noiseShieldMode = NoiseShieldMode.SUBWAY_DPDFNET,
+                        noiseSuppression = true
+                    )
+                    DenoiserEngineKind.VOXLOCK -> s.copy(
+                        noiseShieldMode = NoiseShieldMode.CROWD_VOXLOCK,
+                        noiseSuppression = true
+                    )
+                    else -> s
+                }
             }
         }
-        _modelsRefreshTick.value++
+        _modelsRefreshTick.update { it + 1 }
     }
 
     fun importCustomModel(uri: Uri, kind: ModelKind) {
         if (kind == ModelKind.DENOISER) return
         viewModelScope.launch {
             try {
-                notify("Копирование файла модели...")
+                notify(str(R.string.models_copying_file))
                 val prefix = if (kind == ModelKind.STT) "stt" else "llm"
                 val file = downloader.importModelFromUri(uri, prefix)
                 repo.update { s ->
@@ -256,18 +496,257 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
                         ModelKind.DENOISER -> s
                     }
                 }
-                _modelsRefreshTick.value++
-                notify("Импортировано: ${file.name}")
+                _modelsRefreshTick.update { it + 1 }
+                notify(str(R.string.models_imported, file.name))
             } catch (e: Exception) {
-                notify("Ошибка импорта: ${e.message}")
+                notify(str(R.string.models_import_failed, e.message ?: "error"))
             }
         }
     }
 
-    fun updateLanguage(lang: String) {
-        repo.update { it.copy(language = lang) }
+    // Cloud BYOK
+    fun updateCloudSttProvider(provider: CloudSttProvider) {
+        repo.update { s -> s.copy(cloudConfig = s.cloudConfig.withSttProvider(provider)) }
+        clearCloudTestStatus()
     }
 
+    fun updateCloudSttBaseUrl(url: String) {
+        repo.update { s ->
+            val cfg = s.cloudConfig
+            val next = if (cfg.sttProvider == CloudSttProvider.CUSTOM_WHISPER) {
+                cfg.copy(sttBaseUrl = url, customSttBaseUrl = url)
+            } else {
+                cfg.copy(sttBaseUrl = url)
+            }
+            s.copy(cloudConfig = next)
+        }
+        clearCloudTestStatus()
+    }
+
+    fun updateCloudSttModel(model: String) {
+        repo.update { s ->
+            val cfg = s.cloudConfig
+            val next = if (cfg.sttProvider == CloudSttProvider.CUSTOM_WHISPER) {
+                cfg.copy(sttModel = model, customSttModel = model)
+            } else {
+                cfg.copy(sttModel = model)
+            }
+            s.copy(cloudConfig = next)
+        }
+        clearCloudTestStatus()
+    }
+
+    fun updateCloudSttApiKey(key: String) {
+        _cloudSttApiKey.value = key
+        repo.setCloudSttApiKey(key)
+        clearCloudTestStatus()
+    }
+
+    fun updateCloudLlmProvider(provider: CloudLlmProvider) {
+        repo.update { s -> s.copy(cloudConfig = s.cloudConfig.withLlmProvider(provider)) }
+        clearCloudTestStatus()
+    }
+
+    fun updateCloudLlmBaseUrl(url: String) {
+        repo.update { s ->
+            val cfg = s.cloudConfig
+            val next = if (cfg.llmProvider == CloudLlmProvider.CUSTOM_OPENAI_COMPAT) {
+                cfg.copy(llmBaseUrl = url, customLlmBaseUrl = url)
+            } else {
+                cfg.copy(llmBaseUrl = url)
+            }
+            s.copy(cloudConfig = next)
+        }
+        clearCloudTestStatus()
+    }
+
+    fun updateCloudLlmModel(model: String) {
+        repo.update { s ->
+            val cfg = s.cloudConfig
+            val next = if (cfg.llmProvider == CloudLlmProvider.CUSTOM_OPENAI_COMPAT) {
+                cfg.copy(llmModel = model, customLlmModel = model)
+            } else {
+                cfg.copy(llmModel = model)
+            }
+            s.copy(cloudConfig = next)
+        }
+        clearCloudTestStatus()
+    }
+
+    fun updateCloudLlmApiKey(key: String) {
+        _cloudLlmApiKey.value = key
+        repo.setCloudLlmApiKey(key)
+        clearCloudTestStatus()
+    }
+
+    fun updateCloudAutoFallback(enabled: Boolean) {
+        repo.update { s -> s.copy(cloudConfig = s.cloudConfig.copy(autoFallbackOffline = enabled)) }
+    }
+
+    fun applyCloudPresetGroq() {
+        repo.update { s ->
+            val next = s.cloudConfig
+                .withSttProvider(CloudSttProvider.GROQ_WHISPER)
+                .withLlmProvider(CloudLlmProvider.GROQ_LLM)
+            s.copy(cloudConfig = next)
+        }
+        clearCloudTestStatus()
+    }
+
+    fun applyCloudPresetOpenAi() {
+        repo.update { s ->
+            val next = s.cloudConfig
+                .withSttProvider(CloudSttProvider.OPENAI_WHISPER)
+                .withLlmProvider(CloudLlmProvider.OPENAI_LLM)
+            s.copy(cloudConfig = next)
+        }
+        clearCloudTestStatus()
+    }
+
+    fun applyCloudPresetOllama() {
+        repo.update { s ->
+            val next = s.cloudConfig
+                .withSttProvider(CloudSttProvider.USE_LOCAL_STT)
+                .withCustomLlm(
+                    baseUrl = "http://192.168.1.100:11434/v1",
+                    model = "qwen2.5:3b"
+                )
+            s.copy(cloudConfig = next)
+        }
+        clearCloudTestStatus()
+    }
+
+    fun applyCloudPresetLmStudio() {
+        repo.update { s ->
+            val next = s.cloudConfig
+                .withSttProvider(CloudSttProvider.USE_LOCAL_STT)
+                .withCustomLlm(
+                    baseUrl = "http://192.168.1.100:1234/v1",
+                    model = "local-model"
+                )
+            s.copy(cloudConfig = next)
+        }
+        clearCloudTestStatus()
+    }
+
+    fun testCloudConnection() {
+        if (_cloudTestStatus.value.isTesting) return
+        val cfg = repo.current.cloudConfig
+        val hasCloudLlm = cfg.llmProvider == CloudLlmProvider.GROQ_LLM ||
+            cfg.llmProvider == CloudLlmProvider.OPENAI_LLM ||
+            cfg.llmProvider == CloudLlmProvider.CUSTOM_OPENAI_COMPAT
+        val hasCloudStt = cfg.sttProvider == CloudSttProvider.GROQ_WHISPER ||
+            cfg.sttProvider == CloudSttProvider.OPENAI_WHISPER ||
+            cfg.sttProvider == CloudSttProvider.CUSTOM_WHISPER
+
+        if (!hasCloudLlm && !hasCloudStt) {
+            _cloudTestStatus.value = CloudTestStatus(
+                isTesting = false,
+                success = false,
+                message = str(R.string.cloud_test_missing_config)
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            _cloudTestStatus.value = CloudTestStatus(
+                isTesting = true,
+                success = null,
+                message = str(R.string.cloud_testing)
+            )
+
+            val result: Result<String> = if (hasCloudLlm) {
+                val baseUrl = cfg.effectiveLlmBaseUrl()
+                val model = cfg.effectiveLlmModel()
+                val key = repo.getCloudLlmApiKey()
+                val validationError = validateCloudEndpoint(
+                    baseUrl = baseUrl,
+                    model = model,
+                    apiKey = key,
+                    requiresHttps = cfg.llmProvider.requiresHttps,
+                    requiresApiKey = cfg.llmProvider.requiresApiKey,
+                    providerLabel = cfg.llmProvider.label
+                )
+                if (validationError != null) {
+                    Result.failure(IllegalArgumentException(validationError))
+                } else {
+                    OpenAiCompatibleClient.polishText(
+                        baseUrl = baseUrl,
+                        apiKey = key,
+                        model = model,
+                        systemPrompt = "Reply with OK.",
+                        userPrompt = "ping"
+                    ).map { cfg.llmProvider.shortLabel }
+                }
+            } else {
+                val baseUrl = cfg.effectiveSttBaseUrl()
+                val model = cfg.effectiveSttModel()
+                val key = repo.getCloudSttApiKey()
+                val validationError = validateCloudEndpoint(
+                    baseUrl = baseUrl,
+                    model = model,
+                    apiKey = key,
+                    requiresHttps = cfg.sttProvider.requiresHttps,
+                    requiresApiKey = cfg.sttProvider.requiresApiKey,
+                    providerLabel = cfg.sttProvider.label
+                )
+                if (validationError != null) {
+                    Result.failure(IllegalArgumentException(validationError))
+                } else {
+                    OpenAiCompatibleClient.transcribeSamples(
+                        baseUrl = baseUrl,
+                        apiKey = key,
+                        model = model,
+                        samples = FloatArray(VoiceRecorder.SAMPLE_RATE / 4),
+                        sampleRate = VoiceRecorder.SAMPLE_RATE,
+                        language = repo.current.language
+                    ).map { cfg.sttProvider.shortLabel }
+                }
+            }
+
+            _cloudTestStatus.value = if (result.isSuccess) {
+                CloudTestStatus(
+                    isTesting = false,
+                    success = true,
+                    message = str(R.string.cloud_test_ok, result.getOrThrow())
+                )
+            } else {
+                val detail = result.exceptionOrNull()?.message ?: "error"
+                CloudTestStatus(
+                    isTesting = false,
+                    success = false,
+                    message = str(R.string.cloud_test_failed, detail)
+                )
+            }
+        }
+    }
+
+    private fun validateCloudEndpoint(
+        baseUrl: String,
+        model: String,
+        apiKey: String,
+        requiresHttps: Boolean,
+        requiresApiKey: Boolean,
+        providerLabel: String
+    ): String? {
+        if (baseUrl.isBlank()) return str(R.string.cloud_url_required)
+        if (requiresHttps && !baseUrl.startsWith("https://", ignoreCase = true)) {
+            return str(R.string.cloud_https_required, providerLabel)
+        }
+        if (model.isBlank()) return str(R.string.cloud_model_required)
+        if (requiresApiKey && apiKey.isBlank()) {
+            return str(R.string.cloud_key_required, providerLabel)
+        }
+        return null
+    }
+
+    private fun clearCloudTestStatus() {
+        if (_cloudTestStatus.value.message != null) {
+            _cloudTestStatus.value = CloudTestStatus()
+        }
+    }
+
+    // Runtime & Overlay Settings
     fun updateCpuThreads(threads: Int) {
         repo.update { it.copy(cpuThreads = threads.coerceIn(2, 6)) }
     }
@@ -292,10 +771,6 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
         repo.update { it.copy(autoInsertResult = enabled) }
     }
 
-    fun updateBubbleTheme(theme: BubbleTheme) {
-        repo.update { it.copy(bubbleTheme = theme) }
-    }
-
     fun updateBubbleScale(scale: Float) {
         repo.update { it.copy(bubbleScale = scale.coerceIn(0.7f, 1.15f)) }
     }
@@ -312,38 +787,48 @@ class WispViewModel(application: Application) : AndroidViewModel(application) {
         repo.update { it.copy(showOnlyInTextFields = enabled) }
     }
 
-    fun updateNoiseSuppression(enabled: Boolean) {
-        repo.update { it.copy(noiseSuppression = enabled) }
-    }
-
-    fun updateVoiceBoostLevel(level: VoiceBoostLevel) {
-        repo.update { it.copy(voiceBoostLevel = level) }
-    }
-
     fun preloadModels() {
-        pipeline.preloadModels { msg -> notify(msg) }
+        pipeline.preloadModels { rawStatus ->
+            val localized = when (rawStatus) {
+                "Loading speech model..." -> str(R.string.status_loading_model)
+                "Warming up editor cache..." -> str(R.string.overlay_warming_cache)
+                "Models ready" -> str(R.string.overlay_models_ready)
+                else -> rawStatus
+            }
+            notify(localized)
+        }
     }
 
     fun unloadModels() {
         pipeline.unloadModels()
-        notify("Память освобождена")
+        notify(str(R.string.toast_models_unloaded))
     }
 
+    // History
     fun deleteHistoryEntry(id: String) {
         repo.deleteHistoryEntry(id)
     }
 
+    fun clearAllHistory() {
+        repo.update { it.copy(history = emptyList()) }
+    }
+
     fun addSampleToStyle(text: String) {
         repo.addPersonalSample(text)
-        notify("Сохранено в образцы стиля")
+        notify(str(R.string.toast_saved_to_style))
     }
 
     fun copyText(text: String) {
         pipeline.copyToClipboard(text)
-        notify("Скопировано")
+        notify(str(R.string.toast_copied))
     }
 
     fun isModelDownloaded(spec: LocalModelSpec): Boolean = ModelCatalog.isDownloaded(app, spec)
+
+    override fun onCleared() {
+        super.onCleared()
+        audioPreview.stop()
+    }
 
     private fun notify(msg: String) {
         _toastEvents.tryEmit(msg)

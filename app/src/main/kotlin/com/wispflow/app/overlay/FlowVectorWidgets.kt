@@ -12,9 +12,9 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Iconic Wispr Flow floating bubble glyph:
- * - Normal idle: soft squircle capsule with crisp 5-bar waveform mark |ı|ı|
- * - Auto-shrunk: sleek unobtrusive edge dot
+ * Minimalist OpenWisp floating capsule glyph:
+ * - Normal idle: matte squircle capsule with hairline stroke and crisp 5-bar waveform mark
+ * - Auto-shrunk: sleek unobtrusive edge dot with 3-bar micro-mark
  */
 class FlowBubbleGlyphView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
@@ -27,7 +27,7 @@ class FlowBubbleGlyphView(context: Context) : View(context) {
     private val rect = RectF()
     private val barRect = RectF()
 
-    private var palette: FlowPalette = FlowPalette.WisprLavender
+    private var palette: FlowPalette = FlowPalette.FlowbarDark
     private var isShrunk: Boolean = false
     private val idleBarHeights = floatArrayOf(0.32f, 0.56f, 0.86f, 0.50f, 0.72f)
 
@@ -53,7 +53,6 @@ class FlowBubbleGlyphView(context: Context) : View(context) {
         canvas.drawRoundRect(rect, radius, radius, strokePaint)
 
         if (isShrunk) {
-            // Tiny 3-bar micro-mark inside shrunk dot
             val cx = w / 2f
             val cy = h / 2f
             val bw = (w * 0.10f).coerceAtLeast(1.8f * density)
@@ -88,7 +87,7 @@ class FlowBubbleGlyphView(context: Context) : View(context) {
 enum class CircleGlyph { CROSS, CHECK, WAVE }
 
 /**
- * Crisp geometric circular button matching Wispr Flow's tactile [X] and [✓] circles.
+ * Crisp geometric circular button for tactile [X], [✓], and [WAVE] actions.
  */
 class FlowCircleIconButton(
     context: Context,
@@ -104,7 +103,7 @@ class FlowCircleIconButton(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        strokeWidth = 2.1f * density
+        strokeWidth = 2.0f * density
     }
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val checkPath = Path()
@@ -161,14 +160,15 @@ class FlowCircleIconButton(
 }
 
 /**
- * Center Wispr Flow waveform capsule:
- * - Recording: 9 crisp vertical rounded bars driven live by microphone RMS
- * - Processing: smooth traveling pulse across bars
+ * Dynamic-Island-inspired 9-band waveform capsule:
+ * - Local/Cloud recording: driven directly by real 9-band spectral energy ([updateSpectrumBands])
+ * - Live System recording: driven smoothly by RMS amplitude ([updateAmplitude])
+ * - Processing: traveling sine pulse across bars ([tickProcessing])
  */
 class FlowWaveformPillView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val barCount = 9
-    private val bars = FloatArray(barCount) { 0.18f }
+    private val bars = FloatArray(barCount) { 0.16f }
     private var phase = 0f
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -184,6 +184,18 @@ class FlowWaveformPillView(context: Context) : View(context) {
         bgPaint.color = palette.bubbleFill
         strokePaint.color = palette.bubbleStroke
         barPaint.color = palette.bubbleIcon
+        invalidate()
+    }
+
+    fun updateSpectrumBands(bands: FloatArray) {
+        if (bands.isEmpty()) return
+        for (i in 0 until barCount) {
+            val srcIdx = if (bands.size == barCount) i else ((i * bands.size) / barCount).coerceIn(0, bands.lastIndex)
+            val target = (0.14f + bands[srcIdx].coerceIn(0f, 1f) * 0.82f).coerceIn(0.14f, 0.96f)
+            val prev = bars[i]
+            val blend = if (target > prev) 0.58f else 0.34f
+            bars[i] = prev + (target - prev) * blend
+        }
         invalidate()
     }
 
@@ -221,9 +233,9 @@ class FlowWaveformPillView(context: Context) : View(context) {
         canvas.drawRoundRect(pillRect, r, r, bgPaint)
         canvas.drawRoundRect(pillRect, r, r, strokePaint)
 
-        val innerW = w * 0.68f
-        val maxBarH = h * 0.54f
-        val bw = (innerW / (barCount * 2.0f)).coerceAtLeast(2.3f * density)
+        val innerW = w * 0.70f
+        val maxBarH = h * 0.56f
+        val bw = (innerW / (barCount * 2.0f)).coerceAtLeast(2.2f * density)
         val gap = (innerW - bw * barCount) / (barCount - 1)
         val startX = (w - innerW) / 2f
         val cy = h / 2f
@@ -238,7 +250,7 @@ class FlowWaveformPillView(context: Context) : View(context) {
 }
 
 /**
- * Bottom-center circular dismiss drop target shown only while dragging the Flow Bubble.
+ * Bottom-center circular dismiss drop target shown only while dragging the idle floating pill.
  */
 class DismissTrashTargetView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density

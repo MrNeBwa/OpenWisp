@@ -6,6 +6,7 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.wispflow.app.MainActivity
+import com.wispflow.app.R
 
 class WispTileService : TileService() {
 
@@ -43,7 +44,7 @@ class WispTileService : TileService() {
     private fun syncTileState() {
         val tile = qsTile ?: return
         tile.state = if (OverlayService.isRunning.value) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = "WispFlow"
+        tile.label = getString(R.string.tile_label)
         tile.updateTile()
     }
 }

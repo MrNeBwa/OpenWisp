@@ -283,4 +283,136 @@
     <string name="toast_style_updated">Habits updated from samples</string>
     <string name="toast_voiceprint_saved">Voiceprint saved</string>
     <string name="toast_voiceprint_cleared">Voiceprint removed</string>
+
+    <!-- Accessibility Content Descriptions -->
+    <string name="cd_theme_picker">Choose theme</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_record">Record</string>
+    <string name="cd_stop">Stop</string>
+    <string name="cd_play">Play</string>
+    <string name="cd_active">Active</string>
+    <string name="cd_expand">Expand</string>
+    <string name="cd_collapse">Collapse</string>
+    <string name="cd_show_key">Show API key</string>
+    <string name="cd_hide_key">Hide API key</string>
+
+    <!-- Home Playground & Controls -->
+    <string name="btn_grant_mic">Allow Microphone</string>
+    <string name="btn_grant_overlay">Allow Display Over Apps</string>
+    <string name="home_enable_auto_insert">Enable chat auto-insert →</string>
+    <string name="home_playground_idle">Tap mic to test dictation</string>
+    <string name="home_playground_done">Done · %1$.2f s</string>
+    <string name="home_snr_badge">+%1$.1f dB SNR</string>
+    <string name="home_play_raw">Play Raw</string>
+    <string name="home_play_clean">Play Clean</string>
+    <string name="home_playing_stop">Stop Audio</string>
+    <string name="home_manual_test_placeholder">Test cleanup with typed text…</string>
+    <string name="home_manual_test_run">Polish</string>
+    <string name="home_setup_download_btn">Download %1$s</string>
+    <string name="home_setup_use_live_btn">Use Live</string>
+    <string name="home_shield_fallback_model">GTCRN fallback — download model in Models</string>
+    <string name="home_shield_fallback_voiceprint">GTCRN fallback — enroll voiceprint in Style</string>
+    <string name="home_ram_loaded">Models in RAM</string>
+    <string name="home_ram_idle">Models unloaded</string>
+    <string name="home_lang_short_auto">Auto</string>
+    <string name="home_lang_short_en">EN</string>
+    <string name="home_lang_short_de">DE</string>
+    <string name="home_lang_short_ru">RU</string>
+    <string name="home_lang_short_pl">PL</string>
+
+    <!-- Theme Picker Sheet -->
+    <string name="theme_picker_title">Appearance &amp; Theme</string>
+    <string name="theme_picker_sub">Applies across app and floating dictation pill</string>
+
+    <!-- Style & Voiceprint Additions -->
+    <string name="voiceprint_play">Play</string>
+    <string name="voiceprint_stop_play">Stop</string>
+    <string name="voiceprint_stop_save">Stop &amp; Save</string>
+    <string name="voiceprint_duration_sec">%1$.1f s</string>
+    <string name="voiceprint_target_hint">Target 3–5 s (%1$.1f s)</string>
+    <string name="style_dialog_name_placeholder">Name (e.g. Support)</string>
+    <string name="style_dialog_short_placeholder">Short label (max 7 chars)</string>
+    <string name="style_dialog_instruction_placeholder">Rules for the editor…</string>
+    <string name="style_dialog_create">Create</string>
+    <string name="style_add_sample_hint">Add at least one phrase (4+ characters)</string>
+    <string name="style_need_samples_toast">Add 3–5 of your own messages first</string>
+
+    <!-- Hardware Advisor, Models & Cloud BYOK Additions -->
+    <string name="advisor_title">Device Hardware Advisor</string>
+    <string name="advisor_tier_compact">6 GB Compact</string>
+    <string name="advisor_tier_standard">8 GB Standard</string>
+    <string name="advisor_tier_flagship">12+ GB Flagship</string>
+    <string name="advisor_specs_summary">%1$.1f GB RAM · %2$d cores (%3$d perf)</string>
+    <string name="advisor_recommended_pack">Recommended: %1$s + %2$s</string>
+    <string name="advisor_download_pack">Download Recommended Pack</string>
+    <string name="advisor_pack_ready">Recommended pack installed</string>
+    <string name="advisor_pack_downloading">Downloading recommended pack…</string>
+    <string name="models_builtin_badge">Built-in</string>
+    <string name="models_builtin_shield_title">GTCRN Denoiser + TEN-VAD</string>
+    <string name="models_builtin_shield_desc">Bundled on-device neural speech shield &amp; silence trimmer — always ready offline</string>
+    <string name="models_download_progress">%1$d%% · %2$.1f MB/s</string>
+    <string name="models_download_error">Error: %1$s</string>
+    <string name="models_copying_file">Copying model file…</string>
+    <string name="models_imported">Imported: %1$s</string>
+    <string name="models_import_failed">Import failed: %1$s</string>
+    <string name="cloud_presets_label">Quick presets</string>
+    <string name="cloud_preset_ollama">Ollama</string>
+    <string name="cloud_preset_lmstudio">LM Studio</string>
+    <string name="cloud_provider_local_stt">Local</string>
+    <string name="cloud_provider_local_llm">Local</string>
+    <string name="cloud_testing">Testing connection…</string>
+    <string name="cloud_test_ok">Connection OK (%1$s)</string>
+    <string name="cloud_test_failed">Test failed: %1$s</string>
+    <string name="cloud_test_missing_config">Select a cloud STT or LLM provider first</string>
+
+    <!-- History Additions -->
+    <string name="history_search_placeholder">Search dictations…</string>
+    <string name="history_no_matches">No matching dictations</string>
+    <string name="history_clear_all">Clear All</string>
+    <string name="history_clear_title">Clear dictation history?</string>
+    <string name="history_clear_message">This removes all %1$d saved dictations from local history.</string>
+    <string name="history_mode_local">Local</string>
+    <string name="history_mode_live">Live</string>
+    <string name="history_mode_cloud">Cloud</string>
+    <string name="history_mode_fallback">Offline fallback</string>
+
+    <!-- Overlay & Pipeline Status -->
+    <string name="notif_channel_desc">Keeps the floating voice dictation pill active</string>
+    <string name="overlay_copied_short">Copied</string>
+    <string name="overlay_clipboard_short">Clipboard</string>
+    <string name="overlay_btn_download">Download</string>
+    <string name="overlay_btn_use_live">Use Live</string>
+    <string name="overlay_btn_retry">Retry</string>
+    <string name="overlay_btn_open">Open</string>
+    <string name="overlay_inserted_toast">Inserted</string>
+    <string name="overlay_accessibility_hint">Copied (enable Accessibility auto-insert)</string>
+    <string name="overlay_cleaning_audio">Cleaning audio…</string>
+    <string name="overlay_cloud_stt">Cloud STT…</string>
+    <string name="overlay_cloud_polishing">Cloud polishing…</string>
+    <string name="overlay_loading_editor">Loading editor…</string>
+    <string name="overlay_models_ready">Models ready</string>
+    <string name="overlay_warming_cache">Warming up cache…</string>
+    <string name="overlay_finishing">Finishing…</string>
+
+    <!-- Additional Minimal UI Labels -->
+    <string name="home_stt_not_installed">No local STT</string>
+    <string name="home_llm_off">Rule-based</string>
+    <string name="home_llm_none">No LLM</string>
+    <string name="home_mic_section_title">Microphone &amp; Boost</string>
+    <string name="home_mic_hw_sub">Applies Android hardware noise reduction during capture</string>
+    <string name="home_audio_standard">Standard</string>
+    <string name="models_best_for_device">Best for device</string>
+    <string name="models_active_shield_hint">Active in Audio Shield</string>
+    <string name="cloud_preset_groq">Groq</string>
+    <string name="cloud_preset_openai">OpenAI</string>
+    <string name="cloud_https_required">HTTPS is required for %1$s</string>
+    <string name="cloud_url_required">Base URL is required</string>
+    <string name="cloud_model_required">Model ID is required</string>
+    <string name="cloud_key_required">API key is required for %1$s</string>
+    <string name="voiceprint_enrolled_meta">Enrolled · %1$.1f s</string>
+    <string name="cd_audio_shield">Audio Shield</string>
+    <string name="cd_delete">Delete</string>
+    <string name="cd_copy">Copy</string>
+    <string name="cd_save_to_style">Save to Style</string>
+    <string name="cd_search">Search</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.wispflow.app.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,24 +30,43 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wispflow.app.ui.theme.WispColors
+import com.wispflow.app.MainActivity
+import com.wispflow.app.R
+import com.wispflow.app.ui.components.HairlineDivider
+import com.wispflow.app.ui.screens.HistoryScreen
+import com.wispflow.app.ui.screens.HomeScreen
+import com.wispflow.app.ui.screens.ModelsScreen
+import com.wispflow.app.ui.screens.StyleScreen
+import com.wispflow.app.ui.theme.LocalWispPalette
 
-private data class NavTab(val label: String, val icon: ImageVector)
+private data class NavTab(@StringRes val labelRes: Int, val icon: ImageVector)
 
 @Composable
 fun WispAppRoot(
     vm: WispViewModel,
+    pendingTab: Int?,
+    onConsumePendingTab: () -> Unit,
     onRequestMicPermission: () -> Unit,
     onRequestOverlayPermission: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onPickCustomStt: () -> Unit,
-    onPickCustomLlm: () -> Unit
+    onPickCustomLlm: () -> Unit,
+    onChangeAppLocale: (String) -> Unit
 ) {
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val palette = LocalWispPalette.current
+    var selectedTab by rememberSaveable { mutableIntStateOf(MainActivity.TAB_HOME) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(pendingTab) {
+        if (pendingTab != null) {
+            selectedTab = pendingTab.coerceIn(MainActivity.TAB_HOME, MainActivity.TAB_HISTORY)
+            onConsumePendingTab()
+        }
+    }
 
     LaunchedEffect(Unit) {
         vm.toastEvents.collect { msg ->
@@ -56,21 +76,21 @@ fun WispAppRoot(
 
     val tabs = remember {
         listOf(
-            NavTab("Главная", Icons.Rounded.Home),
-            NavTab("Стиль", Icons.Rounded.Tune),
-            NavTab("Модели", Icons.Rounded.Memory),
-            NavTab("История", Icons.Rounded.History)
+            NavTab(R.string.nav_home, Icons.Rounded.Home),
+            NavTab(R.string.nav_style, Icons.Rounded.Tune),
+            NavTab(R.string.nav_models, Icons.Rounded.Memory),
+            NavTab(R.string.nav_history, Icons.Rounded.History)
         )
     }
 
     Scaffold(
-        containerColor = WispColors.Bg,
+        containerColor = palette.bg,
         snackbarHost = {
             SnackbarHost(snackbarHostState) { data ->
                 Snackbar(
                     snackbarData = data,
-                    containerColor = WispColors.SurfaceElevated,
-                    contentColor = WispColors.TextPrimary
+                    containerColor = palette.surfaceElevated,
+                    contentColor = palette.textPrimary
                 )
             }
         },
@@ -78,35 +98,36 @@ fun WispAppRoot(
             Column {
                 HairlineDivider()
                 NavigationBar(
-                    containerColor = WispColors.NavBar,
-                    contentColor = WispColors.TextPrimary,
+                    containerColor = palette.navBar,
+                    contentColor = palette.textPrimary,
                     tonalElevation = 0.dp
                 ) {
                     tabs.forEachIndexed { index, tab ->
                         val selected = selectedTab == index
+                        val label = stringResource(tab.labelRes)
                         NavigationBarItem(
                             selected = selected,
                             onClick = { selectedTab = index },
                             icon = {
                                 Icon(
                                     imageVector = tab.icon,
-                                    contentDescription = tab.label,
+                                    contentDescription = label,
                                     modifier = Modifier.size(21.dp)
                                 )
                             },
                             label = {
                                 Text(
-                                    text = tab.label,
+                                    text = label,
                                     fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = WispColors.Primary,
-                                selectedTextColor = WispColors.Primary,
+                                selectedIconColor = palette.primary,
+                                selectedTextColor = palette.primary,
                                 indicatorColor = Color.Transparent,
-                                unselectedIconColor = WispColors.TextTertiary,
-                                unselectedTextColor = WispColors.TextTertiary
+                                unselectedIconColor = palette.textTertiary,
+                                unselectedTextColor = palette.textTertiary
                             )
                         )
                     }
@@ -120,23 +141,28 @@ fun WispAppRoot(
                 .padding(innerPadding)
         ) {
             when (selectedTab) {
-                0 -> HomeScreen(
+                MainActivity.TAB_HOME -> HomeScreen(
                     vm = vm,
                     onRequestMicPermission = onRequestMicPermission,
                     onRequestOverlayPermission = onRequestOverlayPermission,
                     onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-                    onNavigateToModels = { selectedTab = 2 }
+                    onNavigateToModels = { selectedTab = MainActivity.TAB_MODELS },
+                    onNavigateToStyle = { selectedTab = MainActivity.TAB_STYLE }
                 )
 
-                1 -> StyleScreen(vm = vm)
+                MainActivity.TAB_STYLE -> StyleScreen(
+                    vm = vm,
+                    onRequestMicPermission = onRequestMicPermission
+                )
 
-                2 -> ModelsScreen(
+                MainActivity.TAB_MODELS -> ModelsScreen(
                     vm = vm,
                     onPickCustomStt = onPickCustomStt,
-                    onPickCustomLlm = onPickCustomLlm
+                    onPickCustomLlm = onPickCustomLlm,
+                    onChangeAppLocale = onChangeAppLocale
                 )
 
-                3 -> HistoryScreen(vm = vm)
+                MainActivity.TAB_HISTORY -> HistoryScreen(vm = vm)
             }
         }
     }

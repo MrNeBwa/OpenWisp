@@ -14,8 +14,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -295,22 +297,32 @@ fun OpenWispTheme(
 ) {
     val context = LocalContext.current
     val darkSystem = isSystemInDarkTheme()
-    val dynamicScheme = if (themeId == AppThemeId.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (darkSystem) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        null
+    val configuration = LocalConfiguration.current
+    val dynamicScheme = remember(themeId, darkSystem, configuration) {
+        if (themeId == AppThemeId.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (darkSystem) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else {
+            null
+        }
     }
-    val palette = if (dynamicScheme != null) {
-        OpenWispPalettes.fromDynamicColorScheme(dynamicScheme, isDark = darkSystem)
-    } else {
-        OpenWispPalettes.forTheme(themeId, darkSystem = darkSystem)
+    val palette = remember(themeId, darkSystem, dynamicScheme) {
+        if (dynamicScheme != null) {
+            OpenWispPalettes.fromDynamicColorScheme(dynamicScheme, isDark = darkSystem)
+        } else {
+            OpenWispPalettes.forTheme(themeId, darkSystem = darkSystem)
+        }
     }
-    val materialScheme = dynamicScheme ?: palette.toMaterialColorScheme()
+    val materialScheme = remember(palette, dynamicScheme) {
+        dynamicScheme ?: palette.toMaterialColorScheme()
+    }
+    val typography = remember(palette) {
+        openWispTypography(palette)
+    }
 
     CompositionLocalProvider(LocalWispPalette provides palette) {
         MaterialTheme(
             colorScheme = materialScheme,
-            typography = openWispTypography(palette),
+            typography = typography,
             content = content
         )
     }
