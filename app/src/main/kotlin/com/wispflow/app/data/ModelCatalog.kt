@@ -350,6 +350,10 @@ object ModelCatalog {
         return isDownloadedInDir(dirFor(context, spec), spec)
     }
 
+    internal fun minExpectedBytes(expectedBytes: Long): Long {
+        return if (expectedBytes < 4096L) 16L else (expectedBytes * 0.95).toLong()
+    }
+
     internal fun isDownloadedInDir(dir: File, spec: LocalModelSpec): Boolean {
         if (spec.isTarBz2Archive && spec.requiredExtractedFiles.isNotEmpty()) {
             return spec.requiredExtractedFiles.all { relative ->
@@ -359,8 +363,7 @@ object ModelCatalog {
         }
         return spec.files.all { part ->
             val f = File(dir, part.relativeName)
-            val minSize = if (part.expectedBytes < 4096L) 16L else (part.expectedBytes * 0.95).toLong()
-            f.exists() && f.length() >= minSize
+            f.exists() && f.length() >= minExpectedBytes(part.expectedBytes)
         }
     }
 
