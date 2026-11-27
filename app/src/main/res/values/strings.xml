@@ -94,9 +94,9 @@
     <string name="theme_sage">Sage</string>
     <string name="theme_sage_desc">Calm botanical dark</string>
     <string name="theme_amber">Amber</string>
-    <string name="theme_amber_desc">Matte charcoal &amp; signal amber</string>
+    <string name="theme_amber_desc">Charcoal &amp; signal amber</string>
     <string name="theme_dynamic">Dynamic</string>
-    <string name="theme_dynamic_desc">Material You wallpaper palette</string>
+    <string name="theme_dynamic_desc">Material You wallpaper</string>
 
     <!-- Overlay Settings & Floating Card -->
     <string name="section_overlay">Floating Bubble</string>
