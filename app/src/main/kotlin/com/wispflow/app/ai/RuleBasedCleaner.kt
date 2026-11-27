@@ -7,11 +7,21 @@ import com.wispflow.app.data.StyleTraits
 
 object RuleBasedCleaner {
     private val fillerPatterns = listOf(
-        Regex("(?iu)\\b(э+|эм+|мм+|ааа+|ну типа|типа того|как бы|короче говоря|это самое|ну вот|в общем-то|значит так)\\b[,\\s]*"),
-        Regex("(?iu)\\b(um+|uh+|erm+|like,)\\b[,\\s]*")
+        // Russian spoken fillers
+        Regex("(?iuU)\\b(э+|эм+|мм+|ааа+|ну типа|типа того|как бы|короче говоря|это самое|ну вот|в общем-то|значит так)\\b[,\\s]*"),
+        // English spoken fillers (avoid colliding with German prepositions/pronouns like "um" / "er")
+        Regex("(?iuU)\\b(uh+|uhm+|erm+|umm+|err+)\\b[,\\s]*"),
+        Regex("(?iuU)\\bum,\\s*"),
+        Regex("(?iuU)\\bum\\s+(?=(?:uh+|uhm+|erm+|like,|you know,)\\b)"),
+        Regex("(?iuU)\\b(you know|i mean),\\s*"),
+        Regex("(?iuU)(?:^|,\\s*)like,\\s*"),
+        // German spoken fillers
+        Regex("(?iuU)\\b(äh+|ähm+|öhm+|öh+|hm+|hmm+|halt|quasi|sozusagen|na ja|naja)\\b[,\\s]*"),
+        Regex("(?iuU)\\balso,\\s*")
     )
 
-    private val repeatedWordRegex = Regex("(?iu)\\b([\\p{L}]+)(\\s+\\1\\b)+")
+    private val leadingDiscourseFillerRegex = Regex("(?iuU)^[,.;:\\-\\s]*(also)\\b[,\\s]*")
+    private val repeatedWordRegex = Regex("(?iuU)\\b([\\p{L}]+)(\\s+\\1\\b)+")
 
     fun clean(rawText: String, profile: StyleProfile, traits: StyleTraits): String {
         var text = rawText.trim()
@@ -20,10 +30,12 @@ object RuleBasedCleaner {
         for (p in fillerPatterns) {
             text = p.replace(text, " ")
         }
+        text = leadingDiscourseFillerRegex.replace(text, "")
         text = repeatedWordRegex.replace(text, "$1")
         text = text
             .replace(Regex("\\s+([,.!?;:])"), "$1")
-            .replace(Regex("([,.!?;:])([^\\s])"), "$1 $2")
+            .replace(Regex("([,.!?;:])([\\p{L}])"), "$1 $2")
+            .replace(Regex(",\\s*,+"), ",")
             .replace(Regex("\\s{2,}"), " ")
             .replace(Regex("^[,.;:\\-\\s]+"), "")
             .trim()

@@ -8,15 +8,40 @@ data class StyleAnalysisSummary(
 object StyleAnalyzer {
     private val emojiRegex = Regex("[\\p{So}\\p{Cn}]")
     private val bracketSmileRegex = Regex("\\)+|\\(+|:\\)|:\\(")
-    private val casualMarkers = listOf(
-        "ок", "норм", "го", "ща", "щас", "че", "чё", "короч", "кста", "бро",
-        "лол", "кек", "прив", "даров", "лан", "ладно", "круто", "фигн", "типа", "прикол"
+    private val wordRegex = Regex("[\\p{L}\\p{N}]+")
+
+    private val casualExactWords = setOf(
+        // English
+        "ok", "okay", "lol", "omg", "btw", "idk", "tbh", "brb", "gonna", "wanna",
+        "gotta", "kinda", "sorta", "yeah", "yep", "nah", "hey", "bro", "dude",
+        "cool", "chill", "ngl", "thx", "pls", "haha",
+        // German
+        "klar", "krass", "egal", "jo", "moin", "servus", "tschüss", "tschau", "ey",
+        "alter", "digga", "mega", "chillig", "bissl", "bisschen", "quasi", "halt",
+        "oki", "na", "gerne",
+        // Russian
+        "ок", "окей", "го", "ща", "щас", "че", "чё", "бро", "лол", "кек",
+        "даров", "лан", "ладно", "круто", "типа"
     )
+
+    private val casualPrefixes = listOf(
+        "норм", "короч", "кста", "прив", "фигн", "прикол"
+    )
+
+    private fun containsCasualMarker(msgLower: String): Boolean {
+        return wordRegex.findAll(msgLower).any { match ->
+            val word = match.value
+            word in casualExactWords || casualPrefixes.any { word.startsWith(it) }
+        }
+    }
 
     fun analyzeSamples(samples: List<String>, base: StyleTraits): StyleAnalysisSummary {
         val cleaned = samples.map { it.trim() }.filter { it.length >= 3 }
         if (cleaned.isEmpty()) {
-            return StyleAnalysisSummary(base, listOf("Добавь хотя бы 3 своих сообщения для анализа стиля"))
+            return StyleAnalysisSummary(
+                base,
+                listOf("Add at least 3 of your own messages to analyze your style")
+            )
         }
 
         var lowercaseStarts = 0
@@ -42,8 +67,7 @@ object StyleAnalyzer {
             if (emojiRegex.containsMatchIn(msg)) {
                 hasEmoji++
             }
-            val lower = msg.lowercase()
-            if (casualMarkers.any { lower.contains(it) }) {
+            if (containsCasualMarker(msg.lowercase())) {
                 hasCasual++
             }
             totalWords += msg.split(Regex("\\s+")).count { it.isNotBlank() }
@@ -65,24 +89,27 @@ object StyleAnalyzer {
 
         val lines = buildList {
             add(
-                if (preferLowercase) "Пишешь с маленькой буквы (${(lowercaseRatio * 100).toInt()}% сообщений)"
-                else "Пишешь с заглавной буквы"
+                if (preferLowercase) {
+                    "Starts messages lowercase (${(lowercaseRatio * 100).toInt()}% of messages)"
+                } else {
+                    "Starts messages capitalized"
+                }
             )
             add(
-                if (omitPeriod) "Обычно без точки в конце сообщения"
-                else "Ставишь точку в конце предложений"
+                if (omitPeriod) "Usually omits trailing period"
+                else "Uses trailing periods"
             )
             add(
                 when {
-                    avgWords <= 8f -> "Короткие, ёмкие сообщения (~${avgWords.toInt()} слов)"
-                    avgWords <= 18f -> "Средняя длина фраз (~${avgWords.toInt()} слов)"
-                    else -> "Развёрнутый стиль (~${avgWords.toInt()} слов)"
+                    avgWords <= 8f -> "Short, concise messages (~${avgWords.toInt()} words)"
+                    avgWords <= 18f -> "Medium-length phrases (~${avgWords.toInt()} words)"
+                    else -> "Detailed style (~${avgWords.toInt()} words)"
                 }
             )
             when (emojiMode) {
-                EmojiMode.BRACKETS -> add("Используешь скобочки ) в переписке")
-                EmojiMode.NATURAL -> add("Иногда добавляешь эмодзи")
-                else -> add("Пишешь без лишних эмодзи")
+                EmojiMode.BRACKETS -> add("Uses bracket emoticons ) in chat")
+                EmojiMode.NATURAL -> add("Occasionally adds emoji")
+                else -> add("Writes without extra emoji")
             }
         }
 

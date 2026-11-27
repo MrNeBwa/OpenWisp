@@ -5,11 +5,15 @@ import com.wispflow.app.ai.RuleBasedCleaner
 import com.wispflow.app.audio.AudioEnhanceConfig
 import com.wispflow.app.audio.AudioEnhancer
 import com.wispflow.app.data.AppSettings
+import com.wispflow.app.data.AppThemeId
 import com.wispflow.app.data.EmojiMode
+import com.wispflow.app.data.GermanFormality
 import com.wispflow.app.data.StyleAnalyzer
 import com.wispflow.app.data.StyleTraits
 import com.wispflow.app.data.VoiceBoostLevel
+import com.wispflow.app.data.defaultProfiles
 import com.wispflow.app.overlay.PlaceholderDetector
+import com.wispflow.app.ui.theme.OpenWispPalettes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,39 +64,104 @@ class StyleAndPromptTest {
         assertFalse(cleaned.contains("я я", ignoreCase = true))
         assertTrue(cleaned.first().isLowerCase())
         assertFalse(cleaned.endsWith("."))
+
+        val cleanedDe = RuleBasedCleaner.clean(
+            "Ähm, also quasi wir treffen uns um sechs.",
+            settings.activeProfile(),
+            traits
+        )
+        assertEquals("wir treffen uns um sechs", cleanedDe)
+
+        val cleanedEn = RuleBasedCleaner.clean(
+            "Um, uh, let's meet at six.",
+            settings.activeProfile(),
+            traits
+        )
+        assertEquals("let's meet at six", cleanedEn)
+
+        val preservedDe = RuleBasedCleaner.clean(
+            "Ich komme, um dir zu helfen, wenn er um sechs da ist.",
+            settings.activeProfile(),
+            StyleTraits(lowercaseStart = false, omitTrailingPeriod = false)
+        )
+        assertEquals("Ich komme, um dir zu helfen, wenn er um sechs da ist.", preservedDe)
     }
 
     @Test
-    fun promptBuilderSanitizesThinkBlocksPrefixesCodeFencesAndQuotes() {
+    fun promptBuilderIsNeutralMultilingualAndSupportsGermanFormality() {
         val traits = StyleTraits(lowercaseStart = true, omitTrailingPeriod = true)
-        val settings = AppSettings(
+        val baseSettings = AppSettings(
             styleTraits = traits,
             personalSamples = listOf("ок ща скину, погоди 5 мин"),
-            customSystemInstructions = "Записывай числа цифрами."
+            customSystemInstructions = "Write numbers as digits."
         )
         val rawLlm = "<think>internal reasoning</think>\nВот текст: «Давай пересечёмся в 6.»"
-        assertEquals("давай пересечёмся в 6", PromptBuilder.cleanLlmOutput(rawLlm, settings.activeProfile(), settings))
+        assertEquals("давай пересечёмся в 6", PromptBuilder.cleanLlmOutput(rawLlm, baseSettings.activeProfile(), baseSettings))
 
         val messagePrefix = "Message: Привет, скоро буду."
-        assertEquals("привет, скоро буду", PromptBuilder.cleanLlmOutput(messagePrefix, settings.activeProfile(), settings))
+        assertEquals("привет, скоро буду", PromptBuilder.cleanLlmOutput(messagePrefix, baseSettings.activeProfile(), baseSettings))
+
+        val germanPrefix = "Nachricht: Wir treffen uns um 18 Uhr."
+        assertEquals("wir treffen uns um 18 Uhr", PromptBuilder.cleanLlmOutput(germanPrefix, baseSettings.activeProfile(), baseSettings))
 
         val russianPrefix = "Сообщение: Скоро скину файл."
-        assertEquals("скоро скину файл", PromptBuilder.cleanLlmOutput(russianPrefix, settings.activeProfile(), settings))
+        assertEquals("скоро скину файл", PromptBuilder.cleanLlmOutput(russianPrefix, baseSettings.activeProfile(), baseSettings))
 
         val fenced = "```text\nГотово, проверил.\n```"
-        assertEquals("готово, проверил", PromptBuilder.cleanLlmOutput(fenced, settings.activeProfile(), settings))
+        assertEquals("готово, проверил", PromptBuilder.cleanLlmOutput(fenced, baseSettings.activeProfile(), baseSettings))
 
         val built = PromptBuilder.buildLlmPrompt(
             "ну типа привет",
-            settings.activeProfile(),
-            settings,
+            baseSettings.activeProfile(),
+            baseSettings,
             isQwen3Thinking = true
         )
         assertTrue(built.assistantPrefill.contains("</think>"))
         assertTrue(built.systemPrompt.contains("ок ща скину"))
-        assertTrue(built.systemPrompt.contains("Записывай числа цифрами."))
-        assertTrue(built.systemPrompt.contains("самоисправлении"))
-        assertTrue(built.systemPrompt.contains("мужской род"))
+        assertTrue(built.systemPrompt.contains("Write numbers as digits."))
+        assertFalse(built.systemPrompt.contains("мужской род"))
+        assertFalse(built.systemPrompt.contains("парень"))
+        assertTrue(built.systemPrompt.contains("preserve", ignoreCase = true))
+
+        val duPrompt = PromptBuilder.buildSystemPromptOnly(
+            baseSettings.activeProfile(),
+            baseSettings.copy(germanFormality = GermanFormality.DU)
+        )
+        assertTrue(duPrompt.contains("When writing in German, use informal 'du'."))
+        assertFalse(duPrompt.contains("мужской род"))
+
+        val siePrompt = PromptBuilder.buildSystemPromptOnly(
+            baseSettings.activeProfile(),
+            baseSettings.copy(germanFormality = GermanFormality.SIE)
+        )
+        assertTrue(siePrompt.contains("When writing in German, use formal 'Sie'."))
+        assertFalse(siePrompt.contains("мужской род"))
+
+        val autoPrompt = PromptBuilder.buildSystemPromptOnly(
+            baseSettings.activeProfile(),
+            baseSettings.copy(germanFormality = GermanFormality.AUTO)
+        )
+        assertFalse(autoPrompt.contains("use informal 'du'"))
+        assertFalse(autoPrompt.contains("use formal 'Sie'"))
+    }
+
+    @Test
+    fun defaultProfilesAndStyleAnalyzerUseCleanEnglishMetadata() {
+        val profiles = defaultProfiles()
+        assertEquals(5, profiles.size)
+        assertTrue(profiles.none { Regex("[а-яА-ЯёЁ]").containsMatchIn(it.name + it.description + it.instruction) })
+
+        val deSamples = listOf(
+            "moin, alles klar bei dir?",
+            "jo geht klar, bis später)",
+            "kein problem, schicke ich gleich)"
+        )
+        val analysis = StyleAnalyzer.analyzeSamples(deSamples, StyleTraits())
+        assertTrue(analysis.detectedTraits.lowercaseStart)
+        assertTrue(analysis.detectedTraits.omitTrailingPeriod)
+        assertTrue(analysis.detectedTraits.keepSlangAndCasual)
+        assertEquals(EmojiMode.BRACKETS, analysis.detectedTraits.emojiMode)
+        assertTrue(analysis.summaryLines.none { Regex("[а-яА-ЯёЁ]").containsMatchIn(it) })
     }
 
     @Test
@@ -196,6 +265,127 @@ class StyleAndPromptTest {
                 selectionEnd = 17
             )
         )
+
+        // German placeholders
+        assertEquals(
+            "",
+            PlaceholderDetector.extractRealText(
+                rawText = "Nachricht",
+                hintText = null,
+                contentDescription = null,
+                isShowingHintText = false,
+                selectionStart = 0,
+                selectionEnd = 0
+            )
+        )
+        assertEquals(
+            "",
+            PlaceholderDetector.extractRealText(
+                rawText = "Nachricht schreiben...",
+                hintText = null,
+                contentDescription = null,
+                isShowingHintText = false,
+                selectionStart = 22,
+                selectionEnd = 22
+            )
+        )
+        assertEquals(
+            "",
+            PlaceholderDetector.extractRealText(
+                rawText = "Nachricht an Max",
+                hintText = null,
+                contentDescription = null,
+                isShowingHintText = false,
+                selectionStart = 0,
+                selectionEnd = 0
+            )
+        )
+        assertEquals(
+            "",
+            PlaceholderDetector.extractRealText(
+                rawText = "Kommentar hinzufügen",
+                hintText = null,
+                contentDescription = null,
+                isShowingHintText = false,
+                selectionStart = 20,
+                selectionEnd = 20
+            )
+        )
+        assertEquals(
+            "",
+            PlaceholderDetector.extractRealText(
+                rawText = "Antworten",
+                hintText = null,
+                contentDescription = null,
+                isShowingHintText = false,
+                selectionStart = 9,
+                selectionEnd = 9
+            )
+        )
+        assertEquals(
+            "",
+            PlaceholderDetector.extractRealText(
+                rawText = "Suchen",
+                hintText = null,
+                contentDescription = null,
+                isShowingHintText = false,
+                selectionStart = 0,
+                selectionEnd = 0
+            )
+        )
+        assertEquals(
+            "",
+            PlaceholderDetector.extractRealText(
+                rawText = "Nachricht #allgemein",
+                hintText = null,
+                contentDescription = null,
+                isShowingHintText = false,
+                selectionStart = 0,
+                selectionEnd = 0
+            )
+        )
+        assertEquals(
+            "Nachricht von Max erhalten",
+            PlaceholderDetector.extractRealText(
+                rawText = "Nachricht von Max erhalten",
+                hintText = "Nachricht",
+                contentDescription = null,
+                isShowingHintText = false,
+                selectionStart = 26,
+                selectionEnd = 26
+            )
+        )
+    }
+
+    @Test
+    fun allSixThemesResolveDistinctPalettesCleanly() {
+        val palettes = AppThemeId.entries.map { OpenWispPalettes.forTheme(it, darkSystem = true) }
+        assertEquals(6, palettes.size)
+
+        val obsidian = OpenWispPalettes.forTheme(AppThemeId.OBSIDIAN)
+        val paper = OpenWispPalettes.forTheme(AppThemeId.PAPER)
+        val cobalt = OpenWispPalettes.forTheme(AppThemeId.COBALT)
+        val sage = OpenWispPalettes.forTheme(AppThemeId.SAGE)
+        val amber = OpenWispPalettes.forTheme(AppThemeId.AMBER)
+        val dynamicDark = OpenWispPalettes.forTheme(AppThemeId.DYNAMIC, darkSystem = true)
+        val dynamicLight = OpenWispPalettes.forTheme(AppThemeId.DYNAMIC, darkSystem = false)
+
+        assertTrue(obsidian.isDark)
+        assertFalse(paper.isDark)
+        assertTrue(cobalt.isDark)
+        assertTrue(sage.isDark)
+        assertTrue(amber.isDark)
+        assertTrue(dynamicDark.isDark)
+        assertFalse(dynamicLight.isDark)
+
+        val fixedThemes = listOf(obsidian, paper, cobalt, sage, amber)
+        assertEquals(fixedThemes.size, fixedThemes.map { it.surface }.toSet().size)
+        assertEquals(fixedThemes.size, fixedThemes.map { it.accent }.toSet().size)
+
+        AppThemeId.entries.forEach { id ->
+            val p = OpenWispPalettes.forTheme(id)
+            assertEquals(id, p.id)
+        }
     }
 
     @Test

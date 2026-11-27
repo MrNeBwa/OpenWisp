@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.WispFlow" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#0A0A0C</item>
-        <item name="android:navigationBarColor">#0D0D10</item>
-        <item name="android:windowBackground">#0A0A0C</item>
+    <style name="Theme.OpenWisp" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/openwisp_bg</item>
+        <item name="android:navigationBarColor">@color/openwisp_nav_bar</item>
+        <item name="android:windowBackground">@color/openwisp_bg</item>
     </style>
+
+    <style name="Theme.WispFlow" parent="Theme.OpenWisp" />
 </resources>

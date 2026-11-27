@@ -33,30 +33,30 @@ enum class NoiseShieldMode {
 
 @Serializable
 enum class CleanupStrength(val label: String, val description: String) {
-    LIGHT("Минимальная", "Убрать паразиты, повторы и оговорки"),
-    BALANCED("Средняя", "Сделать речь гладкой и естественной"),
-    STRONG("Сильная", "Собрать сумбур в чёткое сообщение")
+    LIGHT("Light", "Remove filler words, stutters, and false starts"),
+    BALANCED("Balanced", "Smooth phrasing while keeping your voice"),
+    STRONG("Strong", "Turn rough speech into clear, structured text")
 }
 
 @Serializable
 enum class EmojiMode(val label: String) {
-    NONE("Нет"),
-    KEEP("Как в речи"),
-    BRACKETS("Скобки )"),
-    NATURAL("Уместно")
+    NONE("None"),
+    KEEP("As spoken"),
+    BRACKETS("Brackets )"),
+    NATURAL("Natural")
 }
 
 @Serializable
 enum class BubbleTheme(val label: String) {
-    WISPR_LAVENDER("Светлая"),
-    FLOWBAR_DARK("Тёмная")
+    WISPR_LAVENDER("Light"),
+    FLOWBAR_DARK("Dark")
 }
 
 @Serializable
 enum class VoiceBoostLevel(val label: String) {
-    OFF("Выкл"),
-    AUTO("Авто"),
-    HIGH("Сильное")
+    OFF("Off"),
+    AUTO("Auto"),
+    HIGH("High")
 }
 
 @Serializable
@@ -148,46 +148,46 @@ const val DEFAULT_CLEAN_ONLY_PROFILE_ID = "clean_only"
 fun defaultProfiles(): List<StyleProfile> = listOf(
     StyleProfile(
         id = DEFAULT_PERSONAL_PROFILE_ID,
-        name = "Мой стиль",
-        shortName = "Мой",
-        description = "По твоим образцам и привычкам переписки",
-        instruction = "Перепиши в естественной манере автора по его образцам и привычкам, без официоза и шаблонов.",
+        name = "My Style",
+        shortName = "Mine",
+        description = "Matches your writing samples and chat habits",
+        instruction = "Rewrite in the author's natural tone based on their writing samples and habits, without stiff formality or clichés.",
         isBuiltIn = true,
         usePersonalSamples = true
     ),
     StyleProfile(
         id = DEFAULT_CASUAL_PROFILE_ID,
-        name = "Личный чат",
-        shortName = "Чат",
-        description = "Живое сообщение для мессенджеров",
-        instruction = "Оформи как живое разговорное сообщение для мессенджера, коротко и без канцеляризмов.",
+        name = "Personal Chat",
+        shortName = "Chat",
+        description = "Natural, conversational message for chats",
+        instruction = "Format as a natural, conversational chat message—brief, direct, and free of stiff corporate phrasing.",
         isBuiltIn = true,
         usePersonalSamples = false
     ),
     StyleProfile(
         id = DEFAULT_WORK_PROFILE_ID,
-        name = "Рабочий",
-        shortName = "Работа",
-        description = "Ясно и по делу для рабочих чатов",
-        instruction = "Оформи как аккуратное рабочее сообщение: убери сленг и воду, сохрани факты, сроки и числа, без выдуманных приветствий.",
+        name = "Work",
+        shortName = "Work",
+        description = "Clear and focused for team chats and email",
+        instruction = "Format as a clear, concise work message: remove slang and fluff, preserve facts, deadlines, and numbers, and do not invent greetings.",
         isBuiltIn = true,
         usePersonalSamples = false
     ),
     StyleProfile(
         id = DEFAULT_CONCISE_PROFILE_ID,
-        name = "Кратко",
-        shortName = "Кратко",
-        description = "Только суть в 1–2 фразах",
-        instruction = "Сожми до самой сути в 1–2 коротких предложениях без потери важных деталей и цифр.",
+        name = "Concise",
+        shortName = "Brief",
+        description = "Core point in 1–2 crisp sentences",
+        instruction = "Compress to the core point in 1–2 short sentences without losing key details or numbers.",
         isBuiltIn = true,
         usePersonalSamples = false
     ),
     StyleProfile(
         id = DEFAULT_CLEAN_ONLY_PROFILE_ID,
-        name = "Только очистка",
-        shortName = "Чистка",
-        description = "Убрать паразиты и оговорки без переписывания",
-        instruction = "Удали только паразиты, повторы, явные оговорки и поправь пунктуацию, не меняя формулировки.",
+        name = "Clean Only",
+        shortName = "Clean",
+        description = "Remove fillers and stutters without rewriting",
+        instruction = "Remove only filler words, repetitions, and obvious false starts, and fix punctuation without rephrasing.",
         isBuiltIn = true,
         usePersonalSamples = false
     )
