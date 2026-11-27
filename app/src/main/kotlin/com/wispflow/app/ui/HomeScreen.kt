@@ -210,6 +210,7 @@ fun HomeScreen(
                             is PipelineState.Recording -> "Слушаю..."
                             is PipelineState.Transcribing -> st.status
                             is PipelineState.Polishing -> st.status
+                            is PipelineState.SetupRequired -> st.reason
                             is PipelineState.Result -> {
                                 val tot = String.format("%.2f с", st.totalProcessingMs / 1000.0)
                                 "Готово · $tot"
@@ -257,6 +258,20 @@ fun HomeScreen(
                             lineHeight = 20.sp
                         )
                     }
+                }
+
+                is PipelineState.SetupRequired -> {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Download ${st.recommendedModelId} in Models →",
+                        color = WispColors.Accent,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onNavigateToModels() }
+                            .padding(vertical = 2.dp)
+                    )
                 }
 
                 is PipelineState.Result -> {

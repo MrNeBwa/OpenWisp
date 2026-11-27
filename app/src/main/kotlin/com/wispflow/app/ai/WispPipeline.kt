@@ -4,9 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.util.Log
+import com.wispflow.app.ai.cloud.OpenAiCompatibleClient
+import com.wispflow.app.ai.stt.LiveSystemSpeechEngine
 import com.wispflow.app.audio.AudioEnhanceConfig
 import com.wispflow.app.audio.VoiceRecorder
 import com.wispflow.app.data.AppSettings
+import com.wispflow.app.data.DeviceCapabilities
 import com.wispflow.app.data.DictationEntry
 import com.wispflow.app.data.ModelCatalog
 import com.wispflow.app.data.ResolvedSttModel
@@ -25,21 +28,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 sealed interface PipelineState {
     data object Idle : PipelineState
     data class Recording(
-        val usingSystemFallback: Boolean = false,
+        val isLiveSystem: Boolean = false,
         val pushToTalk: Boolean = false,
         val partialText: String = ""
     ) : PipelineState
 
-    data class Transcribing(val status: String = "Распознавание...") : PipelineState
+    data class Transcribing(val status: String = "Transcribing...") : PipelineState
 
     data class Polishing(
         val rawText: String,
         val streamingText: String = "",
-        val status: String = "Редактура..."
+        val status: String = "Polishing..."
+    ) : PipelineState
+
+    data class SetupRequired(
+        val recommendedModelId: String,
+        val reason: String
     ) : PipelineState
 
     data class Result(
@@ -52,7 +61,9 @@ sealed interface PipelineState {
         val backendSummary: String,
         val usedLlm: Boolean,
         val autoInserted: Boolean,
-        val autoCopied: Boolean
+        val autoCopied: Boolean,
+        val modeTag: String = "Local",
+        val usedOfflineFallback: Boolean = false
     ) : PipelineState {
         val totalProcessingMs: Long get() = sttMs + llmMs
     }
@@ -66,26 +77,27 @@ class WispPipeline(
 ) {
     companion object {
         private const val TAG = "WispPipeline"
-        private const val LLM_CONTEXT_SIZE = 2048
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val recorder = VoiceRecorder()
-    private val speechFallback = AndroidSpeechFallback(context)
+    private val liveSystemSpeech = LiveSystemSpeechEngine(context)
+    private val deviceProfile by lazy { DeviceCapabilities.inspect(context) }
 
     private var activeJob: Job? = null
     private var warmupJob: Job? = null
     private var recordingStartedAtMs: Long = 0L
-    private var usingSystemFallback: Boolean = false
+    private var usingLiveSystem: Boolean = false
+    private var activePlan: ExecutionPlan.Execute? = null
 
     private val _state = MutableStateFlow<PipelineState>(PipelineState.Idle)
     val state: StateFlow<PipelineState> = _state.asStateFlow()
 
     val amplitude: StateFlow<Float>
-        get() = if (usingSystemFallback) speechFallback.amplitude else recorder.amplitude
+        get() = if (usingLiveSystem) liveSystemSpeech.amplitude else recorder.amplitude
 
     val elapsedMs: StateFlow<Long>
-        get() = recorder.elapsedMs
+        get() = if (usingLiveSystem) liveSystemSpeech.elapsedMs else recorder.elapsedMs
 
     private val _sttLoadedName = MutableStateFlow<String?>(null)
     val sttLoadedName: StateFlow<String?> = _sttLoadedName.asStateFlow()
@@ -105,73 +117,127 @@ class WispPipeline(
 
         val settings = settingsRepo.current
         val sttModel = ModelCatalog.resolveSttModel(context, settings)
-        recordingStartedAtMs = System.currentTimeMillis()
+        val llmModel = ModelCatalog.resolveLlmFile(context, settings)
 
-        if (sttModel != null) {
-            usingSystemFallback = false
-            val enhanceConfig = AudioEnhanceConfig(
-                noiseSuppression = settings.noiseSuppression,
-                boostLevel = settings.voiceBoostLevel
-            )
-            val started = recorder.start(enhanceConfig)
-            if (!started) {
-                _state.value = PipelineState.Error("Нет доступа к микрофону")
+        val plan = DictationRouter.planExecution(
+            settings = settings,
+            hasLocalStt = sttModel != null,
+            hasLocalLlm = llmModel != null,
+            recommendedSttModelId = deviceProfile.recommendedSttId,
+            hasSttApiKey = settingsRepo.getCloudSttApiKey().isNotBlank(),
+            hasLlmApiKey = settingsRepo.getCloudLlmApiKey().isNotBlank()
+        )
+
+        when (plan) {
+            is ExecutionPlan.RequireLocalModelSetup -> {
+                usingLiveSystem = false
+                activePlan = null
+                _state.value = PipelineState.SetupRequired(
+                    recommendedModelId = plan.recommendedModelId,
+                    reason = plan.reason
+                )
                 return false
             }
-            _state.value = PipelineState.Recording(
-                usingSystemFallback = false,
-                pushToTalk = pushToTalk
-            )
-            // Warm up STT + LLM + system-prompt KV cache in parallel while the user speaks.
-            // If an identical warmup is already running, let it complete rather than aborting it.
-            if (warmupJob?.isActive != true) {
-                warmupJob = scope.launch(Dispatchers.IO) {
-                    ensureSttLoaded(sttModel, settings.cpuThreads, settings.language)
-                    if (settings.useLlmCleanup && settings.keepModelsInRam) {
-                        ensureLlmLoadedAndWarmupKv(settings, settings.activeProfile())
-                    }
-                }
+
+            is ExecutionPlan.Error -> {
+                usingLiveSystem = false
+                activePlan = null
+                _state.value = PipelineState.Error(plan.message)
+                return false
             }
-            return true
-        } else {
-            usingSystemFallback = true
+
+            is ExecutionPlan.Execute -> {
+                activePlan = plan
+                recordingStartedAtMs = System.currentTimeMillis()
+                return startExecutionPlan(plan, settings, sttModel, pushToTalk)
+            }
+        }
+    }
+
+    private fun startExecutionPlan(
+        plan: ExecutionPlan.Execute,
+        settings: AppSettings,
+        sttModel: ResolvedSttModel?,
+        pushToTalk: Boolean
+    ): Boolean {
+        if (plan.sttRoute is SttRoute.LiveSystem) {
+            usingLiveSystem = true
             _state.value = PipelineState.Recording(
-                usingSystemFallback = true,
+                isLiveSystem = true,
                 pushToTalk = pushToTalk
             )
-            if (settings.useLlmCleanup && settings.keepModelsInRam && warmupJob?.isActive != true) {
+            if (plan.llmRoute is LlmRoute.LocalEngine && settings.keepModelsInRam && warmupJob?.isActive != true) {
                 warmupJob = scope.launch(Dispatchers.IO) {
                     ensureLlmLoadedAndWarmupKv(settings, settings.activeProfile())
                 }
             }
-            speechFallback.start(
+            liveSystemSpeech.start(
                 language = settings.language,
                 onPartial = { partial ->
                     val cur = _state.value
-                    if (cur is PipelineState.Recording) {
+                    if (cur is PipelineState.Recording && cur.isLiveSystem) {
                         _state.value = cur.copy(partialText = partial)
                     }
                 },
                 onFinished = { text, err ->
                     val duration = System.currentTimeMillis() - recordingStartedAtMs
                     if (err != null || text.isNullOrBlank()) {
-                        _state.value = PipelineState.Error(err ?: "Речь не распознана")
+                        _state.value = PipelineState.Error(err ?: "No speech detected")
                     } else {
-                        launchPolishStage(rawText = text, durationMs = duration, sttMs = 0L, sttTag = "System STT", profileOverride = null)
+                        launchPolishStage(
+                            rawText = text,
+                            durationMs = duration,
+                            sttMs = 0L,
+                            sttTag = "Live System",
+                            plan = plan,
+                            usedOfflineFallback = false,
+                            profileOverride = null
+                        )
                     }
                 }
             )
             return true
         }
+
+        usingLiveSystem = false
+        val enhanceConfig = AudioEnhanceConfig(
+            noiseSuppression = settings.noiseSuppression,
+            boostLevel = settings.voiceBoostLevel
+        )
+        val started = recorder.start(enhanceConfig)
+        if (!started) {
+            _state.value = PipelineState.Error("Microphone permission required")
+            return false
+        }
+        _state.value = PipelineState.Recording(
+            isLiveSystem = false,
+            pushToTalk = pushToTalk
+        )
+
+        if (warmupJob?.isActive != true) {
+            val localSttForWarmup = sttModel?.takeIf { plan.sttRoute is SttRoute.LocalEngine }
+            val needLocalLlmWarmup = plan.llmRoute is LlmRoute.LocalEngine && settings.keepModelsInRam
+            if (localSttForWarmup != null || needLocalLlmWarmup) {
+                warmupJob = scope.launch(Dispatchers.IO) {
+                    if (localSttForWarmup != null) {
+                        ensureSttLoaded(localSttForWarmup, settings.cpuThreads, settings.language)
+                    }
+                    if (needLocalLlmWarmup) {
+                        ensureLlmLoadedAndWarmupKv(settings, settings.activeProfile())
+                    }
+                }
+            }
+        }
+        return true
     }
 
     fun stopRecordingAndProcess() {
         val current = _state.value
         if (current !is PipelineState.Recording) return
 
-        if (usingSystemFallback) {
-            _state.value = PipelineState.Transcribing("Распознавание...")
-            speechFallback.stopAndFinish()
+        if (current.isLiveSystem) {
+            _state.value = PipelineState.Transcribing("Finishing...")
+            liveSystemSpeech.stopAndFinish()
             return
         }
 
@@ -181,69 +247,185 @@ class WispPipeline(
             return
         }
 
+        val settings = settingsRepo.current
+        val localSttModel = ModelCatalog.resolveSttModel(context, settings)
+        val localLlmFile = ModelCatalog.resolveLlmFile(context, settings)
+        val initialPlan = activePlan ?: when (
+            val resolved = DictationRouter.planExecution(
+                settings = settings,
+                hasLocalStt = localSttModel != null,
+                hasLocalLlm = localLlmFile != null,
+                recommendedSttModelId = deviceProfile.recommendedSttId,
+                hasSttApiKey = settingsRepo.getCloudSttApiKey().isNotBlank(),
+                hasLlmApiKey = settingsRepo.getCloudLlmApiKey().isNotBlank()
+            )
+        ) {
+            is ExecutionPlan.Execute -> resolved
+            is ExecutionPlan.RequireLocalModelSetup -> {
+                _state.value = PipelineState.SetupRequired(resolved.recommendedModelId, resolved.reason)
+                return
+            }
+            is ExecutionPlan.Error -> {
+                _state.value = PipelineState.Error(resolved.message)
+                return
+            }
+        }
+
         activeJob = scope.launch {
             try {
-                val settings = settingsRepo.current
-                val sttModel = ModelCatalog.resolveSttModel(context, settings)
-                if (sttModel == null) {
-                    _state.value = PipelineState.Error("Модель распознавания не найдена")
-                    return@launch
-                }
+                var effectivePlan = initialPlan
+                var usedOfflineFallback = false
 
-                _state.value = PipelineState.Transcribing("Загрузка модели...")
-                val loaded = ensureSttLoaded(sttModel, settings.cpuThreads, settings.language)
-                if (!loaded) {
-                    _state.value = PipelineState.Error("Не удалось загрузить модель распознавания")
-                    return@launch
-                }
-
-                _state.value = PipelineState.Transcribing("Распознавание...")
-                val (rawText, sttMs, sttTag) = when (sttModel) {
-                    is ResolvedSttModel.SherpaDir -> {
-                        val txt = SherpaSttEngine.transcribe(audio.samples)
-                        Triple(txt, SherpaSttEngine.lastElapsedMs, "ONNX")
+                val sttOutcome: SttOutcome = when (val sttRoute = initialPlan.sttRoute) {
+                    is SttRoute.LocalEngine -> {
+                        if (localSttModel == null) {
+                            _state.value = PipelineState.SetupRequired(
+                                recommendedModelId = deviceProfile.recommendedSttId,
+                                reason = "Download an offline speech model to dictate privately."
+                            )
+                            return@launch
+                        }
+                        runLocalStt(localSttModel, settings, audio.samples)
+                            ?: return@launch
                     }
 
-                    is ResolvedSttModel.WhisperFile -> {
+                    is SttRoute.CloudApi -> {
+                        if (!initialPlan.allowNetwork) {
+                            _state.value = PipelineState.Error("Network calls are disabled in current mode")
+                            return@launch
+                        }
+                        _state.value = PipelineState.Transcribing("Cloud STT...")
+                        val t0 = System.currentTimeMillis()
                         val initialPrompt = PromptBuilder.buildSttInitialPrompt(settings)
-                        val txt = WhisperEngine.transcribe(
+                        val cloudRes = OpenAiCompatibleClient.transcribeSamples(
+                            baseUrl = sttRoute.baseUrl,
+                            apiKey = settingsRepo.getCloudSttApiKey(),
+                            model = sttRoute.model,
                             samples = audio.samples,
+                            sampleRate = VoiceRecorder.SAMPLE_RATE,
                             language = settings.language,
-                            initialPrompt = initialPrompt,
-                            threads = settings.cpuThreads,
-                            dynamicAudioCtx = settings.dynamicAudioCtx
+                            prompt = initialPrompt
                         )
-                        Triple(txt, WhisperEngine.lastElapsedMs(), "Whisper")
+                        if (cloudRes.isSuccess) {
+                            SttOutcome(
+                                rawText = cloudRes.getOrThrow(),
+                                sttMs = System.currentTimeMillis() - t0,
+                                sttTag = sttRoute.provider.shortLabel
+                            )
+                        } else {
+                            val cause = cloudRes.exceptionOrNull() ?: IOException("Cloud STT failed")
+                            Log.w(TAG, "Cloud STT failed: ${cause.message}")
+                            when (
+                                val fallback = DictationRouter.resolveCloudFallback(
+                                    settings = settings,
+                                    failedStage = CloudFailureStage.STT,
+                                    cause = cause,
+                                    hasLocalStt = localSttModel != null,
+                                    hasLocalLlm = localLlmFile != null
+                                )
+                            ) {
+                                is ExecutionPlan.Execute -> {
+                                    usedOfflineFallback = true
+                                    effectivePlan = fallback
+                                    if (localSttModel == null) {
+                                        _state.value = PipelineState.Error("No local STT model for offline fallback")
+                                        return@launch
+                                    }
+                                    runLocalStt(localSttModel, settings, audio.samples)
+                                        ?: return@launch
+                                }
+
+                                is ExecutionPlan.Error -> {
+                                    _state.value = PipelineState.Error(fallback.message)
+                                    return@launch
+                                }
+
+                                is ExecutionPlan.RequireLocalModelSetup -> {
+                                    _state.value = PipelineState.SetupRequired(
+                                        recommendedModelId = fallback.recommendedModelId,
+                                        reason = fallback.reason
+                                    )
+                                    return@launch
+                                }
+                            }
+                        }
+                    }
+
+                    is SttRoute.LiveSystem -> {
+                        _state.value = PipelineState.Error("Invalid STT route for audio buffer")
+                        return@launch
                     }
                 }
 
-                Log.i(TAG, "STT [$sttTag] finished in ${sttMs}ms: ${rawText.length} chars")
-
-                if (!settings.keepModelsInRam) {
-                    WhisperEngine.release()
-                    SherpaSttEngine.release()
-                    _sttLoadedName.value = null
-                    _sttBackend.value = ""
-                }
-
-                if (rawText.isBlank()) {
-                    _state.value = PipelineState.Error("Не удалось разобрать речь")
+                if (sttOutcome.rawText.isBlank()) {
+                    _state.value = PipelineState.Error("No speech detected")
                     return@launch
                 }
 
                 runPolishInternal(
-                    rawText = rawText,
+                    rawText = sttOutcome.rawText,
                     durationMs = audio.durationMs,
-                    sttMs = sttMs,
-                    sttTag = sttTag,
+                    sttMs = sttOutcome.sttMs,
+                    sttTag = sttOutcome.sttTag,
+                    plan = effectivePlan,
+                    usedOfflineFallback = usedOfflineFallback,
                     profileOverride = null
                 )
             } catch (_: CancellationException) {
                 _state.value = PipelineState.Idle
             } catch (e: Exception) {
-                _state.value = PipelineState.Error(e.message ?: "Ошибка обработки речи")
+                _state.value = PipelineState.Error(e.message ?: "Speech processing failed")
             }
         }
+    }
+
+    private data class SttOutcome(
+        val rawText: String,
+        val sttMs: Long,
+        val sttTag: String
+    )
+
+    private suspend fun runLocalStt(
+        sttModel: ResolvedSttModel,
+        settings: AppSettings,
+        samples: FloatArray
+    ): SttOutcome? {
+        _state.value = PipelineState.Transcribing("Loading model...")
+        val loaded = ensureSttLoaded(sttModel, settings.cpuThreads, settings.language)
+        if (!loaded) {
+            _state.value = PipelineState.Error("Failed to load local speech model")
+            return null
+        }
+
+        _state.value = PipelineState.Transcribing("Transcribing...")
+        val (rawText, sttMs, sttTag) = when (sttModel) {
+            is ResolvedSttModel.SherpaDir -> {
+                val txt = SherpaSttEngine.transcribe(samples)
+                Triple(txt, SherpaSttEngine.lastElapsedMs, "ONNX")
+            }
+
+            is ResolvedSttModel.WhisperFile -> {
+                val initialPrompt = PromptBuilder.buildSttInitialPrompt(settings)
+                val txt = WhisperEngine.transcribe(
+                    samples = samples,
+                    language = settings.language,
+                    initialPrompt = initialPrompt,
+                    threads = settings.cpuThreads,
+                    dynamicAudioCtx = settings.dynamicAudioCtx
+                )
+                Triple(txt, WhisperEngine.lastElapsedMs(), "Whisper")
+            }
+        }
+
+        Log.i(TAG, "STT [$sttTag] finished in ${sttMs}ms: ${rawText.length} chars")
+
+        if (!settings.keepModelsInRam) {
+            WhisperEngine.release()
+            SherpaSttEngine.release()
+            _sttLoadedName.value = null
+            _sttBackend.value = ""
+        }
+        return SttOutcome(rawText = rawText, sttMs = sttMs, sttTag = sttTag)
     }
 
     private suspend fun ensureSttLoaded(
@@ -280,9 +462,10 @@ class WispPipeline(
         if (LlamaEngine.loadedModelPath != llmFile.absolutePath || !LlamaEngine.isLoaded()) {
             val ok = LlamaEngine.loadModel(
                 modelPath = llmFile.absolutePath,
-                contextSize = LLM_CONTEXT_SIZE,
+                contextSize = deviceProfile.recommendedContextSize,
                 threads = settings.cpuThreads,
-                useGpu = false
+                useGpu = false,
+                quantizeKvCache = true
             )
             if (!ok) return false
             _llmLoadedName.value = llmFile.nameWithoutExtension
@@ -296,15 +479,56 @@ class WispPipeline(
     fun restyleExisting(rawText: String, profileId: String) {
         if (rawText.isBlank()) return
         cancelInternal()
-        val profile = settingsRepo.current.profiles.firstOrNull { it.id == profileId }
-            ?: settingsRepo.current.activeProfile()
-        launchPolishStage(rawText = rawText, durationMs = 0L, sttMs = 0L, sttTag = "", profileOverride = profile)
+        val settings = settingsRepo.current
+        val profile = settings.profiles.firstOrNull { it.id == profileId }
+            ?: settings.activeProfile()
+        val plan = resolveManualPolishPlan(settings) ?: return
+        launchPolishStage(
+            rawText = rawText,
+            durationMs = 0L,
+            sttMs = 0L,
+            sttTag = "",
+            plan = plan,
+            usedOfflineFallback = false,
+            profileOverride = profile
+        )
     }
 
     fun processManualText(rawText: String, profileOverride: StyleProfile? = null) {
         if (rawText.isBlank()) return
         cancelInternal()
-        launchPolishStage(rawText = rawText, durationMs = 0L, sttMs = 0L, sttTag = "", profileOverride = profileOverride)
+        val settings = settingsRepo.current
+        val plan = resolveManualPolishPlan(settings) ?: return
+        launchPolishStage(
+            rawText = rawText,
+            durationMs = 0L,
+            sttMs = 0L,
+            sttTag = "",
+            plan = plan,
+            usedOfflineFallback = false,
+            profileOverride = profileOverride
+        )
+    }
+
+    private fun resolveManualPolishPlan(settings: AppSettings): ExecutionPlan.Execute? {
+        val localLlm = ModelCatalog.resolveLlmFile(context, settings)
+        return when (
+            val plan = DictationRouter.planManualPolish(
+                settings = settings,
+                hasLocalLlm = localLlm != null,
+                hasLlmApiKey = settingsRepo.getCloudLlmApiKey().isNotBlank()
+            )
+        ) {
+            is ExecutionPlan.Execute -> plan
+            is ExecutionPlan.Error -> {
+                _state.value = PipelineState.Error(plan.message)
+                null
+            }
+            is ExecutionPlan.RequireLocalModelSetup -> {
+                _state.value = PipelineState.SetupRequired(plan.recommendedModelId, plan.reason)
+                null
+            }
+        }
     }
 
     private fun launchPolishStage(
@@ -312,15 +536,25 @@ class WispPipeline(
         durationMs: Long,
         sttMs: Long,
         sttTag: String,
+        plan: ExecutionPlan.Execute,
+        usedOfflineFallback: Boolean,
         profileOverride: StyleProfile?
     ) {
         activeJob = scope.launch {
             try {
-                runPolishInternal(rawText, durationMs, sttMs, sttTag, profileOverride)
+                runPolishInternal(
+                    rawText = rawText,
+                    durationMs = durationMs,
+                    sttMs = sttMs,
+                    sttTag = sttTag,
+                    plan = plan,
+                    usedOfflineFallback = usedOfflineFallback,
+                    profileOverride = profileOverride
+                )
             } catch (_: CancellationException) {
                 _state.value = PipelineState.Idle
             } catch (e: Exception) {
-                _state.value = PipelineState.Error(e.message ?: "Ошибка обработки")
+                _state.value = PipelineState.Error(e.message ?: "Processing error")
             }
         }
     }
@@ -330,88 +564,102 @@ class WispPipeline(
         durationMs: Long,
         sttMs: Long,
         sttTag: String,
+        plan: ExecutionPlan.Execute,
+        usedOfflineFallback: Boolean,
         profileOverride: StyleProfile?
     ) {
         val settings = settingsRepo.current
         val profile = profileOverride ?: settings.activeProfile()
-        val llmResolved = if (settings.useLlmCleanup) ModelCatalog.resolveLlmFile(context, settings) else null
 
+        var effectiveFallback = usedOfflineFallback
         var usedLlm = false
         var llmMs = 0L
-        val polished: String = if (llmResolved != null) {
-            val (llmFile, isQwen3) = llmResolved
-            if (LlamaEngine.loadedModelPath != llmFile.absolutePath || !LlamaEngine.isLoaded()) {
-                _state.value = PipelineState.Polishing(
-                    rawText = rawText,
-                    status = "Загрузка редактора..."
-                )
-                val loaded = LlamaEngine.loadModel(
-                    modelPath = llmFile.absolutePath,
-                    contextSize = LLM_CONTEXT_SIZE,
-                    threads = settings.cpuThreads,
-                    useGpu = false
-                )
-                if (loaded) {
-                    _llmLoadedName.value = llmFile.nameWithoutExtension
-                    _llmBackend.value = "CPU"
-                }
-            }
+        var llmTag = ""
 
-            if (LlamaEngine.isLoaded()) {
-                usedLlm = true
-                _state.value = PipelineState.Polishing(
-                    rawText = rawText,
-                    streamingText = "",
-                    status = "Редактура..."
-                )
-                val built = PromptBuilder.buildLlmPrompt(rawText, profile, settings, isQwen3)
-                val sb = StringBuilder()
-                val maxOutTokens = ((rawText.length * 2) + 96).coerceIn(160, 640)
-
-                val generated = LlamaEngine.generate(
-                    systemPrompt = built.systemPrompt,
-                    userPrompt = built.userPrompt,
-                    assistantPrefill = built.assistantPrefill,
-                    maxTokens = maxOutTokens,
-                    temperature = 0.2f,
-                    topP = 0.9f,
-                    repeatPenalty = 1.08f,
-                    onDelta = { delta ->
-                        sb.append(delta)
-                        val live = sb.toString()
-                            .replace(Regex("(?s)<think>.*?</think>"), "")
-                            .replace("<think>", "")
-                            .trimStart()
-                        _state.value = PipelineState.Polishing(
-                            rawText = rawText,
-                            streamingText = live,
-                            status = "Редактура..."
-                        )
-                    }
-                )
-                llmMs = LlamaEngine.lastElapsedMs()
-                Log.i(TAG, "LLM finished in ${llmMs}ms")
-
-                if (!settings.keepModelsInRam) {
-                    LlamaEngine.release()
-                    _llmLoadedName.value = null
-                    _llmBackend.value = ""
-                }
-
-                val cleaned = PromptBuilder.cleanLlmOutput(generated, profile, settings)
-                cleaned.ifBlank { RuleBasedCleaner.clean(rawText, profile, settings.styleTraits) }
-            } else {
+        val polished: String = when (val llmRoute = plan.llmRoute) {
+            is LlmRoute.RuleBasedOnly -> {
                 RuleBasedCleaner.clean(rawText, profile, settings.styleTraits)
             }
-        } else {
-            RuleBasedCleaner.clean(rawText, profile, settings.styleTraits)
+
+            is LlmRoute.LocalEngine -> {
+                val (text, elapsed, didUseLlm) = runLocalLlmPolish(rawText, profile, settings)
+                llmMs = elapsed
+                usedLlm = didUseLlm
+                if (didUseLlm) llmTag = "LLM"
+                text
+            }
+
+            is LlmRoute.CloudApi -> {
+                if (!plan.allowNetwork) {
+                    RuleBasedCleaner.clean(rawText, profile, settings.styleTraits)
+                } else {
+                    _state.value = PipelineState.Polishing(
+                        rawText = rawText,
+                        status = "Cloud polishing..."
+                    )
+                    val sysPrompt = PromptBuilder.buildSystemPromptOnly(profile, settings)
+                    val userPrompt = "<speech>${rawText.trim()}</speech>"
+                    val t0 = System.currentTimeMillis()
+                    val cloudRes = OpenAiCompatibleClient.polishText(
+                        baseUrl = llmRoute.baseUrl,
+                        apiKey = settingsRepo.getCloudLlmApiKey(),
+                        model = llmRoute.model,
+                        systemPrompt = sysPrompt,
+                        userPrompt = userPrompt
+                    )
+                    if (cloudRes.isSuccess) {
+                        llmMs = System.currentTimeMillis() - t0
+                        usedLlm = true
+                        llmTag = llmRoute.provider.shortLabel
+                        val cleaned = PromptBuilder.cleanLlmOutput(cloudRes.getOrThrow(), profile, settings)
+                        cleaned.ifBlank { RuleBasedCleaner.clean(rawText, profile, settings.styleTraits) }
+                    } else {
+                        val cause = cloudRes.exceptionOrNull() ?: IOException("Cloud LLM failed")
+                        Log.w(TAG, "Cloud LLM failed: ${cause.message}")
+                        val hasLocalLlm = ModelCatalog.resolveLlmFile(context, settings) != null
+                        val hasLocalStt = ModelCatalog.resolveSttModel(context, settings) != null
+                        when (
+                            val fallback = DictationRouter.resolveCloudFallback(
+                                settings = settings,
+                                failedStage = CloudFailureStage.LLM,
+                                cause = cause,
+                                hasLocalStt = hasLocalStt,
+                                hasLocalLlm = hasLocalLlm
+                            )
+                        ) {
+                            is ExecutionPlan.Execute -> {
+                                effectiveFallback = true
+                                if (fallback.llmRoute is LlmRoute.LocalEngine) {
+                                    val (text, elapsed, didUseLlm) = runLocalLlmPolish(rawText, profile, settings)
+                                    llmMs = elapsed
+                                    usedLlm = didUseLlm
+                                    if (didUseLlm) llmTag = "LLM"
+                                    text
+                                } else {
+                                    RuleBasedCleaner.clean(rawText, profile, settings.styleTraits)
+                                }
+                            }
+
+                            is ExecutionPlan.Error -> {
+                                _state.value = PipelineState.Error(fallback.message)
+                                return
+                            }
+
+                            is ExecutionPlan.RequireLocalModelSetup -> {
+                                RuleBasedCleaner.clean(rawText, profile, settings.styleTraits)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
+        val finalModeTag = if (effectiveFallback) "Offline fallback" else plan.modeTag
         val totalMs = sttMs + llmMs
         val backendSummary = listOfNotNull(
             sttTag.ifBlank { null },
-            if (usedLlm) "LLM" else null
-        ).joinToString(" + ").ifBlank { "Local" }
+            if (usedLlm) llmTag.ifBlank { "LLM" } else null
+        ).joinToString(" + ").ifBlank { finalModeTag }
 
         settingsRepo.addHistoryEntry(
             DictationEntry(
@@ -421,7 +669,8 @@ class WispPipeline(
                 profileName = profile.name,
                 durationMs = durationMs,
                 processingMs = totalMs,
-                usedLlm = usedLlm
+                usedLlm = usedLlm,
+                modeTag = finalModeTag
             )
         )
 
@@ -448,13 +697,90 @@ class WispPipeline(
             backendSummary = backendSummary,
             usedLlm = usedLlm,
             autoInserted = inserted,
-            autoCopied = copied
+            autoCopied = copied,
+            modeTag = finalModeTag,
+            usedOfflineFallback = effectiveFallback
         )
+    }
+
+    private suspend fun runLocalLlmPolish(
+        rawText: String,
+        profile: StyleProfile,
+        settings: AppSettings
+    ): Triple<String, Long, Boolean> {
+        val llmResolved = ModelCatalog.resolveLlmFile(context, settings)
+            ?: return Triple(RuleBasedCleaner.clean(rawText, profile, settings.styleTraits), 0L, false)
+
+        val (llmFile, isQwen3) = llmResolved
+        if (LlamaEngine.loadedModelPath != llmFile.absolutePath || !LlamaEngine.isLoaded()) {
+            _state.value = PipelineState.Polishing(
+                rawText = rawText,
+                status = "Loading editor..."
+            )
+            val loaded = LlamaEngine.loadModel(
+                modelPath = llmFile.absolutePath,
+                contextSize = deviceProfile.recommendedContextSize,
+                threads = settings.cpuThreads,
+                useGpu = false,
+                quantizeKvCache = true
+            )
+            if (loaded) {
+                _llmLoadedName.value = llmFile.nameWithoutExtension
+                _llmBackend.value = "CPU"
+            }
+        }
+
+        if (!LlamaEngine.isLoaded()) {
+            return Triple(RuleBasedCleaner.clean(rawText, profile, settings.styleTraits), 0L, false)
+        }
+
+        _state.value = PipelineState.Polishing(
+            rawText = rawText,
+            streamingText = "",
+            status = "Polishing..."
+        )
+        val built = PromptBuilder.buildLlmPrompt(rawText, profile, settings, isQwen3)
+        val sb = StringBuilder()
+        val maxOutTokens = ((rawText.length * 2) + 96).coerceIn(160, 640)
+
+        val generated = LlamaEngine.generate(
+            systemPrompt = built.systemPrompt,
+            userPrompt = built.userPrompt,
+            assistantPrefill = built.assistantPrefill,
+            maxTokens = maxOutTokens,
+            temperature = 0.2f,
+            topP = 0.9f,
+            repeatPenalty = 1.08f,
+            onDelta = { delta ->
+                sb.append(delta)
+                val live = sb.toString()
+                    .replace(Regex("(?s)<think>.*?</think>"), "")
+                    .replace("<think>", "")
+                    .trimStart()
+                _state.value = PipelineState.Polishing(
+                    rawText = rawText,
+                    streamingText = live,
+                    status = "Polishing..."
+                )
+            }
+        )
+        val llmMs = LlamaEngine.lastElapsedMs()
+        Log.i(TAG, "LLM finished in ${llmMs}ms")
+
+        if (!settings.keepModelsInRam) {
+            LlamaEngine.release()
+            _llmLoadedName.value = null
+            _llmBackend.value = ""
+        }
+
+        val cleaned = PromptBuilder.cleanLlmOutput(generated, profile, settings)
+        val finalText = cleaned.ifBlank { RuleBasedCleaner.clean(rawText, profile, settings.styleTraits) }
+        return Triple(finalText, llmMs, true)
     }
 
     fun copyToClipboard(text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("WispFlow", text))
+        cm.setPrimaryClip(ClipData.newPlainText("OpenWisp", text))
     }
 
     fun insertNow(text: String): Boolean {
@@ -471,7 +797,8 @@ class WispPipeline(
     }
 
     fun dismissResult() {
-        if (_state.value is PipelineState.Result || _state.value is PipelineState.Error) {
+        val st = _state.value
+        if (st is PipelineState.Result || st is PipelineState.Error || st is PipelineState.SetupRequired) {
             _state.value = PipelineState.Idle
         }
     }
@@ -490,14 +817,14 @@ class WispPipeline(
         scope.launch(Dispatchers.IO) {
             val settings = settingsRepo.current
             ModelCatalog.resolveSttModel(context, settings)?.let { stt ->
-                onStatus("Загрузка распознавания...")
+                onStatus("Loading speech model...")
                 ensureSttLoaded(stt, settings.cpuThreads, settings.language)
             }
             if (settings.useLlmCleanup) {
-                onStatus("Загрузка и прогрев редактора...")
+                onStatus("Warming up editor cache...")
                 ensureLlmLoadedAndWarmupKv(settings, settings.activeProfile())
             }
-            onStatus("Модели и кэш готовы")
+            onStatus("Models ready")
         }
     }
 
@@ -521,8 +848,9 @@ class WispPipeline(
         val wasActive = activeJob?.isActive == true
         activeJob?.cancel()
         activeJob = null
+        activePlan = null
         if (recorder.isRecording) recorder.cancel()
-        speechFallback.cancel()
+        liveSystemSpeech.cancel()
         WhisperEngine.cancel()
         if (cancelWarmup || wasActive) {
             LlamaEngine.cancel()

@@ -170,6 +170,7 @@ class OverlayPillView(
                 }
             }
 
+            is PipelineState.SetupRequired -> buildSetupRequiredPill(state, palette)
             is PipelineState.Error -> buildErrorPill(state.message, palette)
         }
     }
@@ -537,10 +538,46 @@ class OverlayPillView(
         addView(card)
     }
 
+    private fun buildSetupRequiredPill(state: PipelineState.SetupRequired, palette: FlowPalette) {
+        buildMessageActionPill(
+            message = state.reason,
+            fillHex = "#F416161C",
+            strokeHex = "#55E4CCF7",
+            messageColor = palette.cardTextPrimary,
+            primaryLabel = "Models",
+            onPrimaryClick = { callbacks.onOpenApp() },
+            palette = palette
+        )
+    }
+
     private fun buildErrorPill(message: String, palette: FlowPalette) {
+        buildMessageActionPill(
+            message = message,
+            fillHex = "#F41A1315",
+            strokeHex = "#88E57373",
+            messageColor = Color.parseColor("#F5C2C2"),
+            primaryLabel = "Повторить",
+            onPrimaryClick = { callbacks.onStartRecording(pushToTalk = false) },
+            palette = palette,
+            secondaryLabel = "Открыть",
+            onSecondaryClick = { callbacks.onOpenApp() }
+        )
+    }
+
+    private fun buildMessageActionPill(
+        message: String,
+        fillHex: String,
+        strokeHex: String,
+        messageColor: Int,
+        primaryLabel: String,
+        onPrimaryClick: () -> Unit,
+        palette: FlowPalette,
+        secondaryLabel: String? = null,
+        onSecondaryClick: (() -> Unit)? = null
+    ) {
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = roundedDrawable("#F41A1315", "#88E57373", dp(18), dp(1))
+            background = roundedDrawable(fillHex, strokeHex, dp(18), dp(1))
             elevation = dp(10).toFloat()
             setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LayoutParams(dp(264), LayoutParams.WRAP_CONTENT)
@@ -548,7 +585,7 @@ class OverlayPillView(
 
         val msgTv = TextView(context).apply {
             text = message
-            setTextColor(Color.parseColor("#F5C2C2"))
+            setTextColor(messageColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         }
         card.addView(msgTv)
@@ -560,17 +597,19 @@ class OverlayPillView(
             }
         }
 
-        val retryBtn = pillActionButton("Повторить", palette.bubbleFill, palette.bubbleIcon).apply {
+        val primaryBtn = pillActionButton(primaryLabel, palette.bubbleFill, palette.bubbleIcon).apply {
             layoutParams = LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(6) }
-            setOnClickListener { callbacks.onStartRecording(pushToTalk = false) }
+            setOnClickListener { onPrimaryClick() }
         }
-        row.addView(retryBtn)
+        row.addView(primaryBtn)
 
-        val openBtn = pillActionButton("Открыть", palette.chipFill, palette.cardTextPrimary).apply {
-            layoutParams = LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(6) }
-            setOnClickListener { callbacks.onOpenApp() }
+        if (secondaryLabel != null && onSecondaryClick != null) {
+            val secondaryBtn = pillActionButton(secondaryLabel, palette.chipFill, palette.cardTextPrimary).apply {
+                layoutParams = LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(6) }
+                setOnClickListener { onSecondaryClick() }
+            }
+            row.addView(secondaryBtn)
         }
-        row.addView(openBtn)
 
         val closeBtn = FlowCircleIconButton(context, CircleGlyph.CROSS).apply {
             configure(palette.chipFill, palette.cardTextSecondary)

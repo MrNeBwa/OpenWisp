@@ -9,8 +9,15 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 class SettingsRepository(context: Context) {
+    companion object {
+        private const val SECRETS_PREFS_NAME = "openwisp_secrets"
+        private const val KEY_CLOUD_STT_API = "cloud_stt_api_key"
+        private const val KEY_CLOUD_LLM_API = "cloud_llm_api_key"
+    }
+
     private val appContext = context.applicationContext
     private val storageFile = File(appContext.filesDir, "wispflow_state.json")
+    private val secretPrefs = appContext.getSharedPreferences(SECRETS_PREFS_NAME, Context.MODE_PRIVATE)
     private val json = Json {
         prettyPrint = false
         ignoreUnknownKeys = true
@@ -104,5 +111,23 @@ class SettingsRepository(context: Context) {
         update { s ->
             s.copy(personalSamples = s.personalSamples.filterNot { it == sample })
         }
+    }
+
+    fun getCloudSttApiKey(): String = secretPrefs.getString(KEY_CLOUD_STT_API, "").orEmpty()
+
+    fun setCloudSttApiKey(key: String) {
+        val trimmed = key.trim()
+        secretPrefs.edit().apply {
+            if (trimmed.isEmpty()) remove(KEY_CLOUD_STT_API) else putString(KEY_CLOUD_STT_API, trimmed)
+        }.apply()
+    }
+
+    fun getCloudLlmApiKey(): String = secretPrefs.getString(KEY_CLOUD_LLM_API, "").orEmpty()
+
+    fun setCloudLlmApiKey(key: String) {
+        val trimmed = key.trim()
+        secretPrefs.edit().apply {
+            if (trimmed.isEmpty()) remove(KEY_CLOUD_LLM_API) else putString(KEY_CLOUD_LLM_API, trimmed)
+        }.apply()
     }
 }

@@ -1,8 +1,35 @@
 package com.wispflow.app.data
 
+import com.wispflow.app.ai.CloudConfig
+import com.wispflow.app.ai.DictationMode
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.util.UUID
+
+@Serializable
+enum class GermanFormality {
+    AUTO,
+    DU,
+    SIE
+}
+
+@Serializable
+enum class AppThemeId {
+    OBSIDIAN,
+    PAPER,
+    COBALT,
+    SAGE,
+    AMBER,
+    DYNAMIC
+}
+
+@Serializable
+enum class NoiseShieldMode {
+    OFF,
+    BALANCED_GTCRN,
+    SUBWAY_DPDFNET,
+    CROWD_VOXLOCK
+}
 
 @Serializable
 enum class CleanupStrength(val label: String, val description: String) {
@@ -63,7 +90,8 @@ data class DictationEntry(
     val profileName: String,
     val durationMs: Long = 0L,
     val processingMs: Long = 0L,
-    val usedLlm: Boolean = true
+    val usedLlm: Boolean = true,
+    val modeTag: String = "Local"
 )
 
 @Serializable
@@ -75,12 +103,20 @@ data class AppSettings(
     val dictionary: List<String> = listOf("Telegram", "GitHub"),
     val customSystemInstructions: String = "",
     @SerialName("selectedWhisperModelId")
-    val selectedSttModelId: String = "gigaam-v3-ru-int8",
-    val selectedLlmModelId: String = "qwen2.5-1.5b-instruct-q4_k_m",
+    val selectedSttModelId: String = "canary-180m-flash-int8",
+    val selectedLlmModelId: String = "qwen3.5-0.8b-q4_k_m",
+    val selectedDenoiserModelId: String = "dpdfnet-2",
     @SerialName("customWhisperPath")
     val customSttPath: String? = null,
     val customLlmPath: String? = null,
-    val language: String = "ru",
+    val language: String = "en",
+    val germanFormality: GermanFormality = GermanFormality.AUTO,
+    val appLocale: String = "system",
+    val appTheme: AppThemeId = AppThemeId.OBSIDIAN,
+    val dictationMode: DictationMode = DictationMode.LOCAL_OFFLINE,
+    val livePolishWithLocalLlm: Boolean = false,
+    val cloudConfig: CloudConfig = CloudConfig(),
+    val noiseShieldMode: NoiseShieldMode = NoiseShieldMode.BALANCED_GTCRN,
     val cpuThreads: Int = 5,
     val dynamicAudioCtx: Boolean = true,
     val useLlmCleanup: Boolean = true,
